@@ -1,0 +1,11 @@
+{
+  "model": {
+    "name": "deepseek-flash",
+    "baseURL": "https://api.deepseek.com",
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "maxRounds": 10
+  },
+  "mcp": {},
+  "plugins": [],
+  "enableGitCommands": false
+}

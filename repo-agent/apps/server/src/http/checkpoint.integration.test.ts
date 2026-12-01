@@ -1,0 +1,422 @@
+import assert from 'node:assert/strict'
+import { createServer, type ServerResponse } from 'node:http'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { after, test } from 'node:test'
+import type { AgentEvent } from '@repo-agent/shared'
+import type { Checkpoint } from '../storage/checkpoint.ts'
+
+// 仅连接本地模型替身，不使用真实 API Key 或外部网络。
+const dir = await mkdtemp(join(tmpdir(), 'agent-checkpoint-http-'))
+const requests: any[] = []
+let respond = (_body: any, res: ServerResponse): void => { res.end('{}') }
+const model = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = JSON.parse(raw)
+    requests.push(body)
+    res.setHeader('content-type', 'application/json')
+    respond(body, res)
+})
+await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve))
+process.env.DATA_DIR = dir
+process.env.CHECKPOINT_FILE = join(dir, 'checkpoint.json')
+process.env.LOG_DIR = join(dir, 'events')
+process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${(model.address() as AddressInfo).port}`
+process.env.DEEPSEEK_API_KEY = 'test-only'
+process.env.MAX_ROUNDS = '1'
+const { createApp } = await import('./app.ts')
+const { checkpointStore } = await import('../storage/checkpoint.ts')
+const { getMessages, isRunning, resetMessages, restoreSession, taskSnapshot } = await import('../services/session.service.ts')
+const { clearWorkspace, setWorkspace } = await import('../services/workspace.service.ts')
+const app = createApp()
+await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve))
+const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`
+after(async () => {
+    await Promise.all([
+        new Promise<void>((resolve) => app.close(() => resolve())),
+        new Promise<void>((resolve) => model.close(() => resolve())),
+    ])
+    await checkpointStore.flush().catch(() => {})
+    await rm(dir, { recursive: true, force: true })
+})
+
+/** 模型现在统一走流式：用一个最小的 OpenAI SSE 替身，文本和 tool_call 都分片下发 */
+function chunk(delta: Record<string, unknown>, finishReason: string | null = null) {
+    return {
+        id: 'mock-completion',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: 'mock',
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+    }
+}
+
+function writeStream(res: ServerResponse, chunks: unknown[]): void {
+    res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+    })
+    for (const item of chunks) res.write(`data: ${JSON.stringify(item)}\n\n`)
+    res.end('data: [DONE]\n\n')
+}
+
+function completion(res: ServerResponse, content: string, calls?: any[]) {
+    const chunks: unknown[] = []
+
+    // 文本拆成两片，验证 delta 能按到达顺序拼回完整 content
+    const mid = Math.floor(content.length / 2)
+    for (const piece of [content.slice(0, mid), content.slice(mid)]) {
+        if (piece) chunks.push(chunk({ content: piece }))
+    }
+
+    if (calls) {
+        for (const [index, call] of calls.entries()) {
+            const args: string = call.function.arguments
+            const split = Math.floor(args.length / 2)
+            // id / name 在第一片，arguments 跨两片，覆盖真实流式 tool_call 的形态
+            chunks.push(chunk({
+                tool_calls: [{
+                    index,
+                    id: call.id,
+                    type: 'function',
+                    function: { name: call.function.name, arguments: args.slice(0, split) },
+                }],
+            }))
+            chunks.push(chunk({
+                tool_calls: [{ index, function: { arguments: args.slice(split) } }],
+            }))
+        }
+    }
+
+    chunks.push(chunk({}, calls ? 'tool_calls' : 'stop'))
+    writeStream(res, chunks)
+}
+
+/** 非流式替身：一次返回完整的 chat.completion，不含任何 delta */
+function nonStreamCompletion(res: ServerResponse, content: string, calls?: any[]): void {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+        id: 'mock-completion',
+        object: 'chat.completion',
+        created: 1,
+        model: 'mock',
+        choices: [{
+            index: 0,
+            finish_reason: calls ? 'tool_calls' : 'stop',
+            message: { role: 'assistant', content, ...(calls ? { tool_calls: calls } : {}) },
+        }],
+    }))
+}
+
+async function chat(message: string, stream?: boolean): Promise<AgentEvent[]> {
+    const res = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(stream === undefined ? { message } : { message, stream }),
+    })
+    assert.equal(res.status, 200)
+    return (await res.text()).split('\n\n')
+        .filter((line) => line.startsWith('data: {'))
+        .map((line) => JSON.parse(line.slice(6)) as AgentEvent)
+}
+
+test('chat checkpoint：模型回复和工具回执先入上下文，再保存；总结调用及完成状态也落盘', async (t) => {
+    const workspace = join(dir, 'workspace')
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(workspace)
+    await writeFile(join(workspace, 'hello.txt'), 'hello checkpoint')
+    await setWorkspace(workspace)
+    await resetMessages()
+    requests.length = 0
+    const snapshots: Checkpoint[] = []
+    const save = checkpointStore.save.bind(checkpointStore)
+    t.mock.method(checkpointStore, 'save', async (checkpoint: Checkpoint) => {
+        snapshots.push(structuredClone(checkpoint))
+        await save(checkpoint)
+    })
+    respond = (_body, res) => {
+        if (requests.length === 1) {
+            completion(res, '', ['hello.txt', 'missing.txt'].map((filePath, index) => ({
+                id: `call-${index}`, type: 'function', function: { name: 'readFileContent', arguments: JSON.stringify({ filePath }) },
+            })))
+        } else completion(res, '已总结')
+    }
+
+    const events = await chat('读取文件')
+    assert.equal(events.at(-1)?.type, 'task.completed')
+
+    // 流式增量：按 round 拼接后应与 model.end 的权威全文一致
+    const deltas = events.filter((e) => e.type === 'model.delta')
+    assert.ok(deltas.length > 0)
+    const streamedText = deltas.map((e) => e.content).join('')
+    const finalModelEnd = events.find((e) => e.type === 'model.end' && e.content)
+    assert.equal(streamedText, finalModelEnd?.type === 'model.end' ? finalModelEnd.content : '')
+
+    for (const event of events) {
+        // 瞬时增量不落盘：不应为它保存 checkpoint
+        if (event.type === 'model.delta') {
+            assert.equal(snapshots.some((s) => s.lastEventSeq === event.seq), false)
+            continue
+        }
+        const snapshot = snapshots.find((s) => s.lastEventSeq === event.seq)
+        assert.ok(snapshot)
+        if (event.type === 'model.end' && event.toolCallCount > 0) {
+            assert.equal(snapshot.messages.at(-1)?.role, 'assistant')
+            assert.deepEqual(snapshot.execution.pendingToolCallIds, ['call-0', 'call-1'])
+        }
+        if (event.type === 'tool.end') {
+            const receipt = snapshot.messages.find((m) => m.role === 'tool' && m.tool_call_id === event.toolCallId)
+            assert.equal(receipt?.content, event.content)
+        }
+    }
+    assert.ok(events.some((e) => e.type === 'tool.end' && e.status === 'failed'))
+    const checkpoint = await checkpointStore.load()
+    assert.equal(checkpoint?.task?.status, 'completed')
+    assert.equal(checkpoint?.task?.modelCalls, 2)
+    assert.equal(checkpoint?.task?.toolCalls, 2)
+    assert.equal(checkpoint?.execution.nextAction, 'done')
+    assert.equal(checkpoint?.lastEventSeq, events.at(-1)?.seq)
+    assert.equal(checkpoint?.messages.at(-1)?.content, '已总结')
+    assert.equal(requests[0]?.stream, true)
+    assert.equal(requests[1].tools, undefined)
+    assert.equal(isRunning(), false)
+    const log = await readFile(join(process.env.LOG_DIR!, `${checkpoint?.sessionId}.jsonl`), 'utf8')
+    const loggedTypes = log.trim().split('\n').map((line) => JSON.parse(line).type)
+    assert.deepEqual(
+        loggedTypes,
+        events.filter((event) => event.type !== 'model.delta').map((event) => event.type),
+    )
+    await restoreSession()
+    assert.equal(taskSnapshot()?.status, 'completed')
+    assert.equal(getMessages().at(-1)?.content, '已总结')
+})
+
+test('chat checkpoint：stream=false 时走非流式，工具调用和最终回答仍完整', async () => {
+    const workspace = join(dir, 'workspace')
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(workspace, { recursive: true })
+    await writeFile(join(workspace, 'hello.txt'), 'hello checkpoint')
+    await setWorkspace(workspace)
+    await resetMessages()
+    requests.length = 0
+    respond = (_body, res) => {
+        if (requests.length === 1) {
+            nonStreamCompletion(res, '', [{
+                id: 'call-ns',
+                type: 'function',
+                function: { name: 'readFileContent', arguments: JSON.stringify({ filePath: 'hello.txt' }) },
+            }])
+        } else {
+            nonStreamCompletion(res, '非流式总结')
+        }
+    }
+
+    const events = await chat('非流式读取文件', false)
+    assert.deepEqual(requests.map((request) => request.stream), [false, false])
+    assert.equal(events.some((event) => event.type === 'model.delta'), false)
+
+    const toolEnd = events.find((event) => event.type === 'tool.end')
+    assert.equal(toolEnd?.type === 'tool.end' ? toolEnd.status : null, 'done')
+    if (toolEnd?.type === 'tool.end') assert.match(toolEnd.content, /hello checkpoint/)
+
+    const end = events.at(-1)
+    assert.equal(end?.type, 'task.completed')
+    if (end?.type === 'task.completed') assert.equal(end.content, '非流式总结')
+
+    const checkpoint = await checkpointStore.load()
+    assert.equal(checkpoint?.task?.status, 'completed')
+    assert.equal(checkpoint?.messages.at(-1)?.content, '非流式总结')
+    assert.equal(isRunning(), false)
+})
+
+test('chat checkpoint：模型失败时保存 failed，运行锁释放', async () => {
+    clearWorkspace()
+    await resetMessages()
+    respond = (_body, res) => {
+        res.writeHead(500, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'mock model failure', type: 'server_error' } }))
+    }
+    const events = await chat('测试失败')
+    assert.equal(events.at(-1)?.type, 'task.failed')
+    assert.equal((await checkpointStore.load())?.task?.status, 'failed')
+    assert.equal(isRunning(), false)
+})
+
+test('chat checkpoint：取消请求保存 cancelled，上下文可以恢复', async () => {
+    await resetMessages()
+    let reachedModel!: () => void
+    const requested = new Promise<void>((resolve) => { reachedModel = resolve })
+    respond = (_body, res) => {
+        res.on('close', () => res.end())
+        reachedModel()
+    }
+    const pending = chat('等待取消')
+    await requested
+    const cancelled = await fetch(`${base}/api/chat/cancel`, { method: 'POST' })
+    assert.equal(cancelled.status, 200)
+    const events = await pending
+    assert.equal(events.at(-1)?.type, 'task.cancelled')
+    assert.equal((await checkpointStore.load())?.task?.status, 'cancelled')
+    assert.equal(isRunning(), false)
+    await restoreSession()
+    assert.equal(taskSnapshot()?.status, 'cancelled')
+    assert.equal(getMessages().at(-1)?.content, '等待取消')
+})
+
+test('chat checkpoint：存储故障报告错误，保留上次快照，不再调用模型', async (t) => {
+    await resetMessages()
+    const before = await readFile(checkpointStore.file, 'utf8')
+    requests.length = 0
+    t.mock.method(checkpointStore, 'save', async () => { throw new Error('模拟磁盘写满') })
+    const events = await chat('无法保存时应停止')
+    const last = events.at(-1)
+    assert.equal(last?.type, 'task.failed')
+    if (last?.type === 'task.failed') assert.match(last.error, /对话保存失败/)
+    assert.equal(requests.length, 0)
+    assert.equal(isRunning(), false)
+    assert.equal(await readFile(checkpointStore.file, 'utf8'), before)
+})
+
+test('workspace checkpoint：切换和取消选择都更新快照及会话', async () => {
+    await resetMessages()
+    const before = (await checkpointStore.load())?.sessionId
+    const selected = await fetch(`${base}/api/workspace`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(dir, 'workspace') }),
+    })
+    assert.equal(selected.status, 200)
+    const checkpoint = await checkpointStore.load()
+    assert.notEqual(checkpoint?.sessionId, before)
+    assert.equal(checkpoint?.task, null)
+    assert.ok(checkpoint?.workspace?.endsWith('/workspace'))
+    const cleared = await fetch(`${base}/api/workspace`, { method: 'DELETE' })
+    assert.equal(cleared.status, 200)
+    assert.equal((await checkpointStore.load())?.workspace, null)
+})
+
+test('会话与工作区分别持久化，恢复历史后继续原对话', async () => {
+    const workspace = join(dir, 'workspace')
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    await fetch(`${base}/api/workspace`, { method: 'DELETE' })
+    await post('/api/reset', { profileId: 'cycling-planner' })
+    respond = (_body, res) => nonStreamCompletion(res, '路线已规划')
+    const cycling = (await chat('骑行到公园', false)).at(-1)!
+    const cyclingRequest = requests.at(-1)
+    assert.match(cyclingRequest.messages[0].content, /骑行规划助手/)
+    assert.ok(!cyclingRequest.tools.some((tool: { function: { name: string } }) => tool.function.name === 'readFileContent'))
+
+    assert.equal((await post('/api/reset', { profileId: 'repo-helper' })).status, 200)
+    assert.equal((await post('/api/workspace', { path: workspace })).status, 200)
+    const workspaceInfo = (await (await fetch(`${base}/api/sessions`)).json()).workspaces[0]
+    await writeFile(join(dir, 'workspaces', workspaceInfo.id, 'memory.md'), '模块说明来自工作区记忆')
+    respond = (_body, res) => nonStreamCompletion(res, '仓库已检查')
+    const repo = (await chat('仓库结构是什么', false)).at(-1)!
+    const prompt = requests.at(-1).messages[0].content
+    assert.match(prompt, /当前日期 \d{4}-\d{2}-\d{2}/)
+    assert.match(prompt, /hello\.txt/)
+    assert.match(prompt, /模块说明来自工作区记忆/)
+
+    const listed = await (await fetch(`${base}/api/sessions`)).json()
+    const other = listed.sessions.find((entry: { id: string }) => entry.id === cycling.sessionId)
+    assert.equal(other.workspaceId, null)
+    assert.equal(other.profileId, 'cycling-planner')
+    assert.equal(listed.sessions.find((entry: { id: string }) => entry.id === repo.sessionId).workspaceId, workspaceInfo.id)
+    const sessionFile = await readFile(join(dir, 'sessions', `${repo.sessionId}.jsonl`), 'utf8')
+    assert.match(sessionFile, /"role":"assistant","content":"仓库已检查"/)
+
+    const selected = await post('/api/sessions/select', { sessionId: cycling.sessionId })
+    assert.equal(selected.status, 200)
+    assert.deepEqual(await selected.json(), {
+        sessionId: cycling.sessionId, workspace: null, profileId: 'cycling-planner', interrupted: false,
+        messages: [{ role: 'user', content: '骑行到公园' }, { role: 'assistant', content: '路线已规划' }],
+    })
+    const stale = await post('/api/chat', { sessionId: repo.sessionId, message: '不应进入另一个会话' })
+    assert.equal(stale.status, 409)
+
+    await restoreSession()
+    await chat('距离是多少', false)
+    assert.deepEqual(requests.at(-1).messages.slice(1).map((entry: { content: string }) => entry.content),
+        ['骑行到公园', '路线已规划', '距离是多少'])
+    assert.equal((await checkpointStore.load())?.sessionId, cycling.sessionId)
+})
+
+test('旧事件日志导入可重复运行，保留原文件和仓库关联', async () => {
+    const { migrateLegacyLogs } = await import('../storage/legacy.ts')
+    const { messageRepo } = await import('../storage/message.repo.ts')
+    const { mkdir } = await import('node:fs/promises')
+    const legacy = join(dir, 'legacy')
+    await mkdir(legacy)
+    const file = join(legacy, 'legacy_session.jsonl')
+    const metadata = { sessionId: 'legacy_session', taskId: 'legacy_task', at: '2026-12-01T09:00:00.000Z' }
+    const messages = [{ role: 'system', content: '助手' }, { role: 'user', content: '旧问题' }, { role: 'assistant', content: '旧回复' }]
+    const data = [
+        JSON.stringify({ ...metadata, type: 'task.start', goal: '旧问题', workspace: join(dir, 'workspace'), seq: 1 }),
+        JSON.stringify({ ...metadata, type: 'task.completed', rounds: 1, messages, seq: 2 }),
+        '{"interrupted write"',
+    ].join('\n')
+    await writeFile(file, data, 'utf8')
+    await migrateLegacyLogs('', legacy)
+    const snapshot = await messageRepo.load('legacy_session')
+    assert.deepEqual(snapshot?.messages, messages)
+    assert.ok(snapshot?.workspaceId)
+    await migrateLegacyLogs('', legacy)
+    assert.equal((await messageRepo.list()).filter((record) => record.id === 'legacy_session').length, 1)
+    assert.equal(await readFile(file, 'utf8'), data)
+})
+
+test('日常对话从独立会话开始，可恢复历史和原来的仓库会话', async (t) => {
+    const { toolRegistry } = await import('../services/tools.service.ts')
+    toolRegistry.register('mcp', [{
+        name: 'testMapTool', description: '地图工具', parameters: {}, execute: () => null,
+    }])
+    t.after(() => toolRegistry.unregister(['testMapTool']))
+
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const workspace = join(dir, 'workspace')
+    assert.equal((await post('/api/reset', { profileId: 'repo-helper' })).status, 200)
+    assert.equal((await post('/api/workspace', { path: workspace })).status, 200)
+    respond = (_body, res) => nonStreamCompletion(res, '仓库会话回复')
+    const repo = (await chat('仓库会话问题', false)).at(-1)!
+
+    const reset = await post('/api/reset', { profileId: 'daily-chat' })
+    assert.equal(reset.status, 200)
+    const { sessionId, workspace: dailyWorkspace } = await reset.json()
+    assert.notEqual(sessionId, repo.sessionId)
+    assert.equal(dailyWorkspace, null)
+    assert.equal((await post('/api/workspace', { path: workspace })).status, 409)
+
+    respond = (_body, res) => nonStreamCompletion(res, '当然，给你一条生日祝福')
+    const daily = (await chat('帮我写条生日祝福', false)).at(-1)!
+    assert.equal(daily.sessionId, sessionId)
+    const request = requests.at(-1)
+    assert.match(request.messages[0].content, /日常对话助手/)
+    assert.doesNotMatch(request.messages[0].content, /工作区|hello\.txt|仓库架构/)
+    assert.deepEqual(request.messages.slice(1), [{ role: 'user', content: '帮我写条生日祝福' }])
+    assert.deepEqual(request.tools.map((tool: { function: { name: string } }) => tool.function.name),
+        ['searchWeb', 'getCurrentTime'])
+
+    const list = await (await fetch(`${base}/api/sessions`)).json()
+    assert.equal(list.profileId, 'daily-chat')
+    const saved = list.sessions.find((item: { id: string }) => item.id === sessionId)
+    assert.equal(saved.profileId, 'daily-chat')
+    assert.equal(saved.workspaceId, null)
+
+    await restoreSession()
+    assert.equal((await checkpointStore.load())?.profileId, 'daily-chat')
+    const original = await (await post('/api/sessions/select', { sessionId: repo.sessionId })).json()
+    assert.equal(original.profileId, 'repo-helper')
+    assert.equal(original.workspace.name, 'workspace')
+    assert.equal(original.messages.at(-1)?.content, '仓库会话回复')
+
+    const restored = await (await post('/api/sessions/select', { sessionId })).json()
+    assert.equal(restored.profileId, 'daily-chat')
+    assert.equal(restored.workspace, null)
+    assert.equal(restored.messages.at(-1)?.content, '当然，给你一条生日祝福')
+})

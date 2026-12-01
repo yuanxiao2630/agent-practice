@@ -1,0 +1,102 @@
+import { config as loadEnv } from 'dotenv'
+import { readFileSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { z } from 'zod'
+import type { McpServerConfig } from '@repo-agent/agent-core'
+
+loadEnv({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true })
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url))
+export const DATA_DIR = resolve(process.env.DATA_DIR ?? join(root, '.data'))
+export const LEGACY_LOG_DIR = join(root, 'logs', 'sessions')
+export const LEGACY_CHECKPOINT_FILE = join(root, 'logs', 'checkpoint.json')
+
+const text = z.string().trim().min(1)
+const stringMap = z.record(z.string(), z.string())
+const mcpServer = z.union([
+    z.object({ type: z.literal('stdio').default('stdio'), command: text, prefix: text.optional(), args: z.array(z.string()).optional(),
+        cwd: text.optional(), env: stringMap.optional() }),
+    z.object({ type: z.enum(['http', 'streamable-http', 'sse']).default('http').transform((value) => value === 'streamable-http' ? 'http' : value), url: z.url({ protocol: /^https?$/ }), prefix: text.optional(),
+        headers: stringMap.optional() }),
+])
+const mcpServers = z.record(text, mcpServer)
+const configSchema = z.object({
+    model: z.object({ name: text.optional(), baseURL: z.url().optional(), apiKeyEnv: text.optional(),
+        maxRounds: z.number().int().positive().optional(),
+        reasoningEffort: z.enum(['off', 'low', 'medium', 'high']).optional() }).optional(),
+    mcp: mcpServers.optional(),
+    plugins: z.array(text).optional(),
+    enableGitCommands: z.boolean().optional(),
+})
+
+function readConfig<T>(file: string, schema: z.ZodType<T>): T {
+    try {
+        return schema.parse(JSON.parse(readFileSync(join(DATA_DIR, file), 'utf8')))
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return schema.parse({})
+        throw new Error(`无法读取 ${file}，请检查 JSON 及配置字段`)
+    }
+}
+
+const config = readConfig('config.json', configSchema)
+const standaloneMcp = readConfig('mcp.json', z.object({ mcpServers: mcpServers.optional() }))
+const defaultModel = {
+    name: 'deepseek-flash',
+    baseURL: 'https://api.deepseek.com',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    maxRounds: 10,
+}
+
+const value = (name: string) => process.env[name]?.trim() || undefined
+function positiveInteger(name: string, fallback: number) {
+    const parsed = Number(value(name))
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+export const PORT = positiveInteger('PORT', 3000)
+export const HOST = value('HOST') ?? '127.0.0.1'
+export const BODY_LIMIT = positiveInteger('BODY_LIMIT', 1_000_000)
+export const WEB_DIST = fileURLToPath(new URL('../../../web/dist', import.meta.url))
+export const SESSIONS_DIR = join(DATA_DIR, 'sessions')
+export const WORKSPACES_DIR = join(DATA_DIR, 'workspaces')
+export const LOG_DIR = resolve(value('LOG_DIR') ?? join(DATA_DIR, 'events'))
+if (LOG_DIR === SESSIONS_DIR) throw new Error('LOG_DIR 与会话消息目录必须使用不同路径')
+export const CHECKPOINT_FILE = resolve(value('CHECKPOINT_FILE') ?? join(SESSIONS_DIR, '.active.json'))
+export const MIGRATE_LEGACY = !value('DATA_DIR') && !value('CHECKPOINT_FILE') && !value('LOG_DIR')
+
+export const MODEL = value('MODEL') ?? config.model?.name ?? defaultModel.name
+export const DEEPSEEK_BASE_URL = value('DEEPSEEK_BASE_URL') ?? config.model?.baseURL ?? defaultModel.baseURL
+export const DEEPSEEK_API_KEY = value(config.model?.apiKeyEnv ?? defaultModel.apiKeyEnv)
+export const SEARCH_API_KEY = value('DEEPSEEK_API_KEY')
+export const REASONING_EFFORT = config.model?.reasoningEffort
+    ?? (new URL(DEEPSEEK_BASE_URL).hostname === 'api.deepseek.com' ? 'high' : undefined)
+export const MAX_ROUNDS = positiveInteger('MAX_ROUNDS', config.model?.maxRounds ?? defaultModel.maxRounds)
+export const AMAP_WEB_KEY = value('AMAP_WEB_KEY')
+export const PLUGINS = config.plugins ?? []
+export const ENABLE_GIT_COMMANDS = config.enableGitCommands ?? false
+
+export function mcpConfiguration(): Record<string, McpServerConfig> {
+    const servers = { ...standaloneMcp.mcpServers, ...config.mcp }
+    if (AMAP_WEB_KEY && !Object.hasOwn(servers, 'amap')) {
+        const url = new URL('https://mcp.amap.com/mcp')
+        url.searchParams.set('key', AMAP_WEB_KEY)
+        servers.amap = { type: 'http', url: url.href }
+    }
+    return servers
+}
+
+export async function initializeDataDirectory() {
+    await Promise.all([
+        [join(DATA_DIR, 'config.json'), JSON.stringify({ model: defaultModel, mcp: {},
+            plugins: [], enableGitCommands: false }, null, 2) + '\n'],
+        [join(SESSIONS_DIR, 'index.json'), '[]\n'],
+        [join(WORKSPACES_DIR, 'index.json'), '[]\n'],
+    ].map(async ([file, data]) => {
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+        await writeFile(file, data, { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'EEXIST') throw error
+        })
+    }))
+}

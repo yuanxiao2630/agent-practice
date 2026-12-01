@@ -1,0 +1,13 @@
+{
+  "name": "@repo-agent/agent-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "openai": "^7.55.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "yaml": "^2.8.0",
+    "@repo-agent/shared": "1.0.0"
+  }
+}
