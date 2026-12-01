@@ -10,11 +10,11 @@ Repo Agent 是本地网页助手，提供代码仓库助手、骑行规划助手
 
 ```sh
 npm ci
-cp -n apps/server/.env.example apps/server/.env  # 首次配置时执行
+cp -n .env.example .env  # 首次配置时执行
 npm run dev
 ```
 
-在 `apps/server/.env` 填写 `DEEPSEEK_API_KEY`。要使用高德地图 MCP，再填入 `AMAP_WEB_KEY`。打开 [本地开发页面](http://127.0.0.1:5173)。也可运行 `npm run build && npm start`，打开 [构建后的页面](http://127.0.0.1:3000)。
+在项目根目录的 `.env` 填写 `DEEPSEEK_API_KEY`。要使用高德地图 MCP，再填入 `AMAP_WEB_KEY`。打开 [本地开发页面](http://127.0.0.1:5173)。也可运行 `npm run build && npm start`，打开 [构建后的页面](http://127.0.0.1:3000)。
 
 在网页里选择仓库后，代码仓库助手可以读取该仓库内的文件。切换仓库或角色会开启新对话，历史对话仍可从左侧打开。要自定义模型、MCP 或插件，参见 [服务端配置和存储说明](apps/server/README.md)。
 
@@ -33,4 +33,4 @@ npm run dev
 
 ## English
 
-Repo Agent is a local web assistant with repository, cycling, and everyday chat profiles, streamed replies, and persistent chat history. Use Node.js 22.18+, run `npm ci`, copy `apps/server/.env.example` to `apps/server/.env`, and set `DEEPSEEK_API_KEY`. Set `AMAP_WEB_KEY` for Amap tools. Start development with `npm run dev` and open the [development page](http://127.0.0.1:5173). To serve the built React app, run `npm run build && npm start` and open the [local app](http://127.0.0.1:3000).
+Repo Agent is a local web assistant with repository, cycling, and everyday chat profiles, streamed replies, and persistent chat history. Use Node.js 22.18+, run `npm ci`, copy `.env.example` to `.env` in the project root, and set `DEEPSEEK_API_KEY`. Set `AMAP_WEB_KEY` for Amap tools. Start development with `npm run dev` and open the [development page](http://127.0.0.1:5173). To serve the built React app, run `npm run build && npm start` and open the [local app](http://127.0.0.1:3000).

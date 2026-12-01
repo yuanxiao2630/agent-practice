@@ -25,7 +25,7 @@ python3 mini-agent-harness/mini_harness.py
 node multimodal-practice/src/cli.js multimodal-practice/assets/samples/classroom-desk.png --mock
 ```
 
-**Start the web agent.** With Node.js 22.18 or later, add `DEEPSEEK_API_KEY=your_key` to `repo-agent/apps/server/.env`. Run these commands from the repository root, then open the [local chat page](http://127.0.0.1:5173). Select a workspace in the browser if you want the agent to read files.
+**Start the web agent.** With Node.js 22.18 or later, add `DEEPSEEK_API_KEY=your_key` to `repo-agent/.env`. Run these commands from the repository root, then open the [local chat page](http://127.0.0.1:5173). Select a workspace in the browser if you want the agent to read files.
 
 ```bash
 cd repo-agent

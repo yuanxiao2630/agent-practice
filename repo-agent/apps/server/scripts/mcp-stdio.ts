@@ -3,7 +3,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { AMAP_WEB_KEY } from "../src/config/index.ts";
 
 if (!AMAP_WEB_KEY) {
-  throw new Error("缺少 AMAP_WEB_KEY：请在 apps/server/.env 中配置 AMAP_WEB_KEY=你的高德Web服务Key");
+  throw new Error("缺少 AMAP_WEB_KEY：请在项目根目录的 .env 中配置 AMAP_WEB_KEY=你的高德Web服务Key");
 }
 
 const transport = new StdioClientTransport({

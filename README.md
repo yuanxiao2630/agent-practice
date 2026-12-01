@@ -25,7 +25,7 @@ python3 mini-agent-harness/mini_harness.py
 node multimodal-practice/src/cli.js multimodal-practice/assets/samples/classroom-desk.png --mock
 ```
 
-**启动网页 Agent。** 准备 Node.js 22.18 或更新版本，在 `repo-agent/apps/server/.env` 中填入 `DEEPSEEK_API_KEY=你的密钥`。然后在仓库根目录运行以下命令，打开 [本地聊天页面](http://127.0.0.1:5173)。如果想让 Agent 读取文件，先在页面里选择工作区。
+**启动网页 Agent。** 准备 Node.js 22.18 或更新版本，在 `repo-agent/.env` 中填入 `DEEPSEEK_API_KEY=你的密钥`。然后在仓库根目录运行以下命令，打开 [本地聊天页面](http://127.0.0.1:5173)。如果想让 Agent 读取文件，先在页面里选择工作区。
 
 ```bash
 cd repo-agent

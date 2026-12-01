@@ -4,7 +4,7 @@
 
 ## 配置
 
-首次启动会创建 `.data/config.json`。可参照根目录的 `.data/config.example.json` 填写 `model`、`mcp`、`plugins` 和 `enableGitCommands`。服务端也读取 `apps/server/.env`。其中 `MODEL`、`DEEPSEEK_BASE_URL` 和 `MAX_ROUNDS` 可以覆盖 JSON 中相应的模型配置，密钥由 `model.apiKeyEnv` 指定的环境变量提供，默认是 `DEEPSEEK_API_KEY`。监听地址默认是 `127.0.0.1:3000`，用 `HOST` 和 `PORT` 修改。开发时如需换端口，从终端运行 `PORT=3001 npm run dev`，让 Vite 和 Express 使用同一个端口配置。
+首次启动会创建 `.data/config.json`。可参照根目录的 `.data/config.example.json` 填写 `model`、`mcp`、`plugins` 和 `enableGitCommands`。服务端也读取项目根目录的 `.env`。其中 `MODEL`、`DEEPSEEK_BASE_URL` 和 `MAX_ROUNDS` 可以覆盖 JSON 中相应的模型配置，密钥由 `model.apiKeyEnv` 指定的环境变量提供，默认是 `DEEPSEEK_API_KEY`。监听地址默认是 `127.0.0.1:3000`，用 `HOST` 和 `PORT` 修改。开发时可在根目录的 `.env` 设置 `PORT=3001`，Vite 和 Express 会读取同一个端口。终端设置的 `PORT` 优先。
 
 `mcp` 以服务器名称为键。也可使用 `.data/mcp.json` 的 `mcpServers` 字段，同名服务器以 `config.json` 为准。
 

@@ -6,9 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { McpServerConfig } from '@repo-agent/agent-core'
 
-loadEnv({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true })
-
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
+loadEnv({ path: join(root, '.env'), quiet: true })
 export const DATA_DIR = resolve(process.env.DATA_DIR ?? join(root, '.data'))
 export const LEGACY_LOG_DIR = join(root, 'logs', 'sessions')
 export const LEGACY_CHECKPOINT_FILE = join(root, 'logs', 'checkpoint.json')
