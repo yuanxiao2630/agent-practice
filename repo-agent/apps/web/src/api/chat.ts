@@ -1,9 +1,10 @@
-import type { AgentEvent, ChatHistory } from '@repo-agent/shared'
+import type { AgentEvent, ChatHistory, ChatModelId, ChatModelList } from '@repo-agent/shared'
 
 export type ChatStreamOptions = {
     /** true：逐 token 接收 model.delta；false：等模型整段返回 */
     stream: boolean
     sessionId?: string
+    modelId?: ChatModelId
 }
 
 /** SSE 解析完全沿用原来 public/index.html 里的逻辑，只把「渲染」换成「回调」 */
@@ -16,7 +17,7 @@ export async function streamChat(
     const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message, stream: options.stream, sessionId: options.sessionId }),
+        body: JSON.stringify({ message, ...options }),
         signal,
     })
 
@@ -49,6 +50,12 @@ export async function streamChat(
             }
         }
     }
+}
+
+export async function fetchChatModels(signal: AbortSignal): Promise<ChatModelList> {
+    const res = await fetch('/api/models', { signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return (await res.json()) as ChatModelList
 }
 
 export async function fetchHistory(): Promise<ChatHistory> {

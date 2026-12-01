@@ -4,7 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import type { McpServerConfig } from '@repo-agent/agent-core'
+import type { McpServerConfig, OpenAIModelOptions } from '@repo-agent/agent-core'
+import type { ChatModelId } from '@repo-agent/shared'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 loadEnv({ path: join(root, '.env'), quiet: true })
@@ -72,12 +73,42 @@ export const PREVIOUS_CHECKPOINT_FILE = resolve(value('CHECKPOINT_FILE') ?? join
 export const MIGRATE_LEGACY = !value('DATA_DIR') && !value('CHECKPOINT_FILE') && !value('LOG_DIR')
 
 export const MODEL = value('MODEL') ?? config.model?.name ?? defaultModel.name
-export const DEEPSEEK_BASE_URL = value('DEEPSEEK_BASE_URL') ?? config.model?.baseURL ?? defaultModel.baseURL
-export const DEEPSEEK_API_KEY = value(config.model?.apiKeyEnv ?? defaultModel.apiKeyEnv)
-export const SEARCH_API_KEY = value('DEEPSEEK_API_KEY')
-export const REASONING_EFFORT = config.model?.reasoningEffort
-    ?? (new URL(DEEPSEEK_BASE_URL).hostname === 'api.deepseek.com' ? 'high' : undefined)
 export const MAX_ROUNDS = positiveInteger('MAX_ROUNDS', config.model?.maxRounds ?? defaultModel.maxRounds)
+export const SEARCH_API_KEY = value('DEEPSEEK_API_KEY')
+
+type ChatModelConfig = OpenAIModelOptions & { id: ChatModelId; apiKeyEnv: string }
+
+const baseURL = value('DEEPSEEK_BASE_URL') ?? config.model?.baseURL ?? defaultModel.baseURL
+const modelHost = new URL(baseURL).hostname
+export const DEFAULT_MODEL_ID: ChatModelId = modelHost === 'api.deepseek.com' ? 'deepseek'
+    : modelHost === 'api.openai.com' ? 'openai' : 'configured'
+const apiKeyEnv = config.model?.apiKeyEnv ?? (DEFAULT_MODEL_ID === 'openai' ? 'OPENAI_API_KEY' : defaultModel.apiKeyEnv)
+
+export const CHAT_MODELS: ChatModelConfig[] = [{
+    id: DEFAULT_MODEL_ID,
+    model: MODEL,
+    baseURL,
+    apiKeyEnv,
+    apiKey: value(apiKeyEnv),
+    reasoningEffort: DEFAULT_MODEL_ID === 'openai' ? undefined
+        : config.model?.reasoningEffort ?? (DEFAULT_MODEL_ID === 'deepseek' ? 'high' : undefined),
+}]
+if (DEFAULT_MODEL_ID !== 'deepseek') CHAT_MODELS.push({
+    id: 'deepseek',
+    model: defaultModel.name,
+    baseURL: defaultModel.baseURL,
+    apiKeyEnv: defaultModel.apiKeyEnv,
+    apiKey: SEARCH_API_KEY,
+    reasoningEffort: 'high',
+})
+if (DEFAULT_MODEL_ID !== 'openai') CHAT_MODELS.push({
+    id: 'openai',
+    model: 'gpt-5.4-mini',
+    baseURL: 'https://api.openai.com/v1',
+    apiKeyEnv: 'OPENAI_API_KEY',
+    apiKey: value('OPENAI_API_KEY'),
+})
+
 export const AMAP_WEB_KEY = value('AMAP_WEB_KEY')
 export const PLUGINS = config.plugins ?? []
 export const ENABLE_GIT_COMMANDS = config.enableGitCommands ?? false

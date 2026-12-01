@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ProfileId, SessionList } from '@repo-agent/shared'
+import type { ChatModelList, ProfileId, SessionList } from '@repo-agent/shared'
+import { fetchChatModels } from './api/chat.ts'
 import { createSession, fetchSessions, openSession } from './api/sessions.ts'
 import SessionSidebar from './components/SessionSidebar.tsx'
 import AppHeader from './components/AppHeader.tsx'
@@ -9,6 +10,7 @@ import WorkspaceDialog from './components/WorkspaceDialog.tsx'
 import { useChat } from './hooks/useChat.ts'
 import { useWorkspace } from './hooks/useWorkspace.ts'
 
+const MODEL_PREF_KEY = 'repo-agent.chat-model'
 const STREAM_PREF_KEY = 'repo-agent.stream-output'
 const LEGACY_STREAM_PREF_KEY = 'my-agent.stream-output'
 
@@ -41,6 +43,43 @@ export default function App() {
         clear: clearWorkspace,
         setWorkspace,
     } = useWorkspace()
+
+    const [modelList, setModelList] = useState<ChatModelList | null>(null)
+    const [modelLoadFailed, setModelLoadFailed] = useState(false)
+    const [modelLoadAttempt, setModelLoadAttempt] = useState(0)
+    const [modelPreference, setModelPreference] = useState<string | null>(() => {
+        try {
+            return window.localStorage.getItem(MODEL_PREF_KEY)
+        } catch {
+            return null
+        }
+    })
+    const models = modelList?.models
+    const selectedModel = models?.find(({ id, available }) => available && id === modelPreference)
+        ?? models?.find(({ id, available }) => available && id === modelList?.defaultModelId)
+        ?? models?.find(({ available }) => available)
+
+    useEffect(() => {
+        const controller = new AbortController()
+        fetchChatModels(controller.signal).then(setModelList).catch(() => {
+            if (!controller.signal.aborted) setModelLoadFailed(true)
+        })
+        return () => controller.abort()
+    }, [modelLoadAttempt])
+
+    function retryModels() {
+        setModelLoadFailed(false)
+        setModelLoadAttempt((attempt) => attempt + 1)
+    }
+
+    function updateModel(next: string) {
+        setModelPreference(next)
+        try {
+            window.localStorage.setItem(MODEL_PREF_KEY, next)
+        } catch {
+            /* localStorage 不可用时仍允许在当前页面切换 */
+        }
+    }
 
     const [sessions, setSessions] = useState<SessionList | null>(null)
     const [sessionError, setSessionError] = useState('')
@@ -153,6 +192,10 @@ export default function App() {
                 busy={busy}
                 workspace={workspace}
                 workspaceLoading={workspaceLoading || switching}
+                models={models}
+                modelId={selectedModel?.id}
+                onRetryModels={modelLoadFailed ? retryModels : undefined}
+                onModelChange={updateModel}
                 streamOutput={streamOutput}
                 onToggleStreamOutput={updateStreamOutput}
                 onOpenWorkspace={profile === 'daily-chat' ? undefined : openPicker}
@@ -234,11 +277,14 @@ export default function App() {
                     <Composer
                         busy={busy}
                         cancelling={cancelling}
-                        switching={switching || workspaceLoading}
+                        switching={switching || workspaceLoading || !selectedModel}
                         showWorkspaceHint={!workspace && profile === 'repo-helper' && !workspaceLoading}
                         onPickWorkspace={openPicker}
                         onSend={(text) => {
-                            if (!switchLock.current) void send(text, { stream: streamOutput, sessionId: sessions?.activeSessionId }).then(refreshSessions)
+                            if (switchLock.current || !selectedModel) return
+                            void send(text, {
+                                stream: streamOutput, sessionId: sessions?.activeSessionId, modelId: selectedModel.id,
+                            }).then(refreshSessions)
                         }}
                         onCancel={cancel}
                     />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchHistory, streamChat, cancelChat } from '../api/chat.ts'
-import type { ChatHistory } from '@repo-agent/shared'
+import type { ChatHistory, ChatModelId } from '@repo-agent/shared'
 import type { ChatMessage, Step, Turn } from '../types.ts'
 
 const EMPTY = '就绪'
@@ -97,7 +97,7 @@ export function useChat() {
     }, [restore])
 
     const send = useCallback(
-        async (text: string, options?: { stream?: boolean; sessionId?: string }) => {
+        async (text: string, options?: { stream?: boolean; sessionId?: string; modelId?: ChatModelId }) => {
             const content = text.trim()
             if (!content || busyRef.current) return
 
@@ -115,7 +115,11 @@ export function useChat() {
             try {
                 await streamChat(
                     content,
-                    { stream: options?.stream ?? true, sessionId: currentSessionId.current ?? options?.sessionId },
+                    {
+                        stream: options?.stream ?? true,
+                        sessionId: currentSessionId.current ?? options?.sessionId,
+                        modelId: options?.modelId,
+                    },
                     (event) => {
                         switch (event.type) {
                             case 'task.start':

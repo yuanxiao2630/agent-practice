@@ -1,11 +1,22 @@
+import type { ChatModelId, ChatModelInfo } from '@repo-agent/shared'
 import ToolPanel from './ToolPanel.tsx'
 import type { WorkspaceInfo } from '../types.ts'
+
+const modelProvider: Record<ChatModelId, string> = {
+    deepseek: 'DeepSeek',
+    openai: 'OpenAI',
+    configured: '自定义',
+}
 
 export default function AppHeader({
     status,
     busy,
     workspace,
     workspaceLoading,
+    models,
+    modelId,
+    onRetryModels,
+    onModelChange,
     streamOutput,
     onToggleStreamOutput,
     onOpenWorkspace,
@@ -14,6 +25,10 @@ export default function AppHeader({
     busy: boolean
     workspace: WorkspaceInfo | null
     workspaceLoading: boolean
+    models: ChatModelInfo[] | undefined
+    modelId: ChatModelId | undefined
+    onRetryModels?: () => void
+    onModelChange: (id: string) => void
     streamOutput: boolean
     onToggleStreamOutput: (next: boolean) => void
     onOpenWorkspace?: () => void
@@ -27,6 +42,27 @@ export default function AppHeader({
                 {status}
             </span>
             <span className="spacer" />
+
+            {onRetryModels ? (
+                <button type="button" onClick={onRetryModels} disabled={locked}>重试加载模型</button>
+            ) : (
+                <label className="model-picker">
+                    <span>模型</span>
+                    <select
+                        value={modelId ?? ''}
+                        disabled={locked || !modelId}
+                        title={!modelId && models ? '在 .env 中配置模型的 API 密钥，然后重启服务' : undefined}
+                        onChange={(event) => onModelChange(event.target.value)}
+                    >
+                        {!modelId && <option value="">{models ? '未配置 API 密钥' : '加载中…'}</option>}
+                        {models?.map(({ id, name, available }) => (
+                            <option key={id} value={id} disabled={!available}>
+                                {`${modelProvider[id]} · ${name}${available ? '' : '（未配置密钥）'}`}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
 
             <div className="stream-mode">
                 <span className="stream-mode-label">流式输出</span>

@@ -1,9 +1,14 @@
 import { abortError } from '@repo-agent/agent-core'
-import { cancelChat, executeChat, startChat } from '../services/chat.service.ts'
+import { cancelChat, chatModelList, executeChat, findChatModel } from '../services/chat.service.ts'
+import { beginRun } from '../services/session.service.ts'
 import { bodyOf } from '../http/body.ts'
 import { HttpError, sendJson } from '../http/errors.ts'
 import { startSse } from '../http/sse.ts'
 import type { Ctx } from './types.ts'
+
+export function listChatModelsRoute({ res }: Ctx): void {
+    sendJson(res, 200, chatModelList())
+}
 
 export async function chatRoute({ req, res }: Ctx): Promise<void> {
     const body = bodyOf(req)
@@ -16,13 +21,19 @@ export async function chatRoute({ req, res }: Ctx): Promise<void> {
     if (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId)) {
         throw new HttpError(400, 'sessionId 不合法')
     }
-    const run = startChat(text, sessionId)
+    const selected = findChatModel(body.modelId)
+    if (!selected) throw new HttpError(400, '未知模型')
+    if (!selected.config.apiKey) {
+        throw new HttpError(503, `${selected.config.model} 尚未配置 API 密钥（${selected.config.apiKeyEnv}）`)
+    }
+
+    const run = beginRun(text, sessionId, selected.config.model)
     res.once('close', () => {
         if (!res.writableEnded) run.controller.abort(abortError('客户端断开', 'client_disconnect'))
     })
     const sse = startSse(res)
     try {
-        await executeChat(run, stream, sse.send)
+        await executeChat(run, selected.adapter, stream, sse.send)
     } finally {
         sse.end()
     }

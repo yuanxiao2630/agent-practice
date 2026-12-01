@@ -4,27 +4,41 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { after, test } from 'node:test'
-import type { AgentEvent } from '@repo-agent/shared'
+import { after, mock, test } from 'node:test'
+import type { AgentEvent, ChatModelId, ChatModelList } from '@repo-agent/shared'
 import type { Checkpoint } from '../storage/checkpoint.ts'
 
 // 仅连接本地模型替身，不使用真实 API Key 或外部网络。
 const dir = await mkdtemp(join(tmpdir(), 'agent-checkpoint-http-'))
 const requests: any[] = []
+const requestMetadata: { path: string | undefined; authorization: string | undefined }[] = []
 let respond = (_body: any, res: ServerResponse): void => { res.end('{}') }
 const model = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
     requests.push(body)
+    requestMetadata.push({ path: req.url, authorization: req.headers.authorization })
     res.setHeader('content-type', 'application/json')
     respond(body, res)
 })
 await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve))
 process.env.DATA_DIR = dir
 process.env.LOG_DIR = join(dir, 'logs')
-process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${(model.address() as AddressInfo).port}`
+const upstream = `http://127.0.0.1:${(model.address() as AddressInfo).port}`
+const fetchLocal = globalThis.fetch
+mock.method(globalThis, 'fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.hostname === 'api.openai.com' || url.hostname === 'api.deepseek.com') {
+        return fetchLocal(new URL(url.pathname, upstream), init)
+    }
+    assert.equal(url.hostname, '127.0.0.1')
+    return fetchLocal(input, init)
+})
+process.env.DEEPSEEK_BASE_URL = upstream
 process.env.DEEPSEEK_API_KEY = 'test-only'
+process.env.OPENAI_API_KEY = 'test-openai-only'
+process.env.MODEL = 'mock-default'
 process.env.MAX_ROUNDS = '1'
 const { createApp } = await import('./app.ts')
 const { checkpointStore } = await import('../storage/checkpoint.ts')
@@ -34,6 +48,7 @@ const app = createApp()
 await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve))
 const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`
 after(async () => {
+    mock.restoreAll()
     await Promise.all([
         new Promise<void>((resolve) => app.close(() => resolve())),
         new Promise<void>((resolve) => model.close(() => resolve())),
@@ -111,11 +126,11 @@ function nonStreamCompletion(res: ServerResponse, content: string, calls?: any[]
     }))
 }
 
-async function chat(message: string, stream?: boolean): Promise<AgentEvent[]> {
+async function chat(message: string, stream?: boolean, modelId?: ChatModelId): Promise<AgentEvent[]> {
     const res = await fetch(`${base}/api/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(stream === undefined ? { message } : { message, stream }),
+        body: JSON.stringify({ message, stream, modelId }),
     })
     assert.equal(res.status, 200)
     return (await res.text()).split('\n\n')
@@ -561,4 +576,41 @@ test('永久 JSONL 只保留对话，删除快照后可恢复历史继续提问'
     respond = (_body, res) => nonStreamCompletion(res, '已继续对话')
     assert.equal((await chat('补充一个问题', false)).at(-1)?.type, 'task.completed')
     assert.equal(requests.at(-1).messages[1].content, '查看我的偏好')
+})
+
+test('chat：同一会话可切换模型，检查点记录实际使用的模型', async () => {
+    const res = await fetch(`${base}/api/models`)
+    assert.equal(res.status, 200)
+    const catalog = (await res.json()) as ChatModelList
+    assert.deepEqual(catalog, {
+        defaultModelId: 'configured',
+        models: [
+            { id: 'configured', name: 'mock-default', available: true },
+            { id: 'deepseek', name: 'deepseek-flash', available: true },
+            { id: 'openai', name: 'gpt-5.4-mini', available: true },
+        ],
+    })
+
+    await resetMessages('daily-chat')
+    respond = (_body, res) => nonStreamCompletion(res, '模型已答复')
+    const first = await chat('先用默认模型', false)
+    assert.equal(first.at(-1)?.type, 'task.completed')
+    assert.equal(requests.at(-1).model, 'mock-default')
+
+    const second = await chat('切换到 OpenAI', false, 'openai')
+    assert.equal(second.at(-1)?.type, 'task.completed')
+    assert.equal(second[0]?.sessionId, first[0]?.sessionId)
+    assert.deepEqual(requestMetadata.at(-1), { path: '/v1/chat/completions', authorization: 'Bearer test-openai-only' })
+    assert.equal(requests.at(-1).model, 'gpt-5.4-mini')
+    assert.equal(requests.at(-1).thinking, undefined)
+    assert.ok(requests.at(-1).messages.some(({ content }: { content: string }) => content === '先用默认模型'))
+    assert.equal((await checkpointStore.load())?.execution.model, 'gpt-5.4-mini')
+
+    const third = await chat('切回 DeepSeek', false, 'deepseek')
+    assert.equal(third.at(-1)?.type, 'task.completed')
+    assert.equal(third[0]?.sessionId, first[0]?.sessionId)
+    assert.deepEqual(requestMetadata.at(-1), { path: '/chat/completions', authorization: 'Bearer test-only' })
+    assert.equal(requests.at(-1).model, 'deepseek-flash')
+    assert.deepEqual(requests.at(-1).thinking, { type: 'enabled' })
+    assert.equal((await checkpointStore.load())?.execution.model, 'deepseek-flash')
 })

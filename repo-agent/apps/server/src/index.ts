@@ -1,4 +1,4 @@
-import { DEEPSEEK_API_KEY, HOST, initializeDataDirectory, MIGRATE_LEGACY, PORT, WEB_DIST } from './config/index.ts'
+import { CHAT_MODELS, HOST, initializeDataDirectory, MIGRATE_LEGACY, PORT, WEB_DIST } from './config/index.ts'
 import { createApp } from './http/app.ts'
 import { appLog } from './storage/app-log.ts'
 import { flushEventLog, migrateEventLogs } from './storage/event-log.ts'
@@ -11,8 +11,8 @@ import { currentRun, getSessionId, restoreSession } from './services/session.ser
 import { migrateLegacyLogs, readLegacyCheckpoint } from './storage/legacy.ts'
 import { initializeRoleMemories } from './storage/role-memory.repo.ts'
 
-if (!DEEPSEEK_API_KEY) {
-    appLog.warn('[config] 模型 API 密钥尚未设置，请检查 model.apiKeyEnv 或 DEEPSEEK_API_KEY')
+if (!CHAT_MODELS.some(({ apiKey }) => apiKey)) {
+    appLog.warn('[config] 模型 API 密钥尚未设置，请检查 DEEPSEEK_API_KEY、OPENAI_API_KEY 或 model.apiKeyEnv')
 }
 
 await Promise.all([initializeDataDirectory(), initializeRoleMemories()])

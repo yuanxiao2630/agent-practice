@@ -120,7 +120,7 @@ export function history(): ChatHistory {
 }
 
 /** 开始一轮：返回它自己的 controller 和任务状态，调用方负责在 finally 里收尾 */
-export function beginRun(goal: string, expectedSessionId?: string): ActiveRun {
+export function beginRun(goal: string, expectedSessionId?: string, model = MODEL): ActiveRun {
     if (expectedSessionId !== undefined && expectedSessionId !== sessionId) {
         throw new SessionError(409, '当前会话已切换，请重新打开会话后发送')
     }
@@ -131,7 +131,7 @@ export function beginRun(goal: string, expectedSessionId?: string): ActiveRun {
     const run: ActiveRun = { id: taskInfo.taskId, controller: new AbortController(), task: taskInfo }
     active = run
     lastEventSeq = 0
-    executionConfig = { model: MODEL, maxRounds: MAX_ROUNDS }
+    executionConfig = { model, maxRounds: MAX_ROUNDS }
     return run
 }
 

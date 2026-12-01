@@ -1,24 +1,32 @@
 import {
     abortCauseOf, abortError, createOpenAIModel, isAbortError, runAgentLoop, sealToolCalls, toolDefinitions,
 } from '@repo-agent/agent-core'
-import type { AgentEvent, AgentEventBody } from '@repo-agent/shared'
-import { DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, MAX_ROUNDS, MODEL, REASONING_EFFORT } from '../config/index.ts'
+import type { ModelAdapter } from '@repo-agent/agent-core'
+import type { AgentEvent, AgentEventBody, ChatModelList } from '@repo-agent/shared'
+import { CHAT_MODELS, DEFAULT_MODEL_ID, MAX_ROUNDS } from '../config/index.ts'
 import { appLog } from '../storage/app-log.ts'
 import { appendEvent, flushEventLog } from '../storage/event-log.ts'
 import { TaskStatus } from '../types/task-state.ts'
 import { buildPrompt } from './prompt.service.ts'
 import {
-    archiveSession, beginRun, currentRun, finishRun, getMessages, getProfileId, getWorkspaceId,
+    archiveSession, currentRun, finishRun, getMessages, getProfileId, getWorkspaceId,
     releaseRun, replaceMessages, saveCheckpoint, trackEvent, type ActiveRun,
 } from './session.service.ts'
 import { plugins, toolsFor } from './tools.service.ts'
 import { getWorkspace } from './workspace.service.ts'
 
-const model = createOpenAIModel({
-    apiKey: DEEPSEEK_API_KEY, baseURL: DEEPSEEK_BASE_URL, model: MODEL, reasoningEffort: REASONING_EFFORT,
-})
+const models = CHAT_MODELS.map((config) => ({ config, adapter: createOpenAIModel(config) }))
 
-export const startChat = (message: string, expectedSessionId?: string) => beginRun(message, expectedSessionId)
+export function chatModelList(): ChatModelList {
+    return {
+        defaultModelId: DEFAULT_MODEL_ID,
+        models: CHAT_MODELS.map(({ id, model, apiKey }) => ({ id, name: model, available: Boolean(apiKey) })),
+    }
+}
+
+export function findChatModel(id: unknown = DEFAULT_MODEL_ID) {
+    return models.find(({ config }) => config.id === id)
+}
 
 export function cancelChat() {
     const run = currentRun()
@@ -27,7 +35,7 @@ export function cancelChat() {
     return { ok: true, cancelled: true, runId: run.id }
 }
 
-export async function executeChat(run: ActiveRun, stream: boolean, publish: (event: AgentEvent) => void) {
+export async function executeChat(run: ActiveRun, model: ModelAdapter, stream: boolean, publish: (event: AgentEvent) => void) {
     const text = run.task.goal
     const signal = run.controller.signal
     const messages = getMessages()

@@ -1,5 +1,5 @@
 import { downloadArtifactRoute } from './artifact.route.ts'
-import { cancelChatRoute, chatRoute } from './chat.route.ts'
+import { cancelChatRoute, chatRoute, listChatModelsRoute } from './chat.route.ts'
 import { contextRoute, historyRoute, listSessionsRoute, resetRoute, selectSessionRoute } from './session.route.ts'
 import { getToolsRoute, toggleToolRoute } from './tools.route.ts'
 import {
@@ -16,6 +16,7 @@ import type { Route } from './types.ts'
  */
 export const routes: Route[] = [
     // 对话
+    { method: 'get', path: '/api/models', handler: listChatModelsRoute },
     { method: 'post', path: '/api/chat', json: true, handler: chatRoute },
     { method: 'post', path: '/api/chat/cancel', handler: cancelChatRoute },
     { method: 'get', path: '/api/history', handler: historyRoute },

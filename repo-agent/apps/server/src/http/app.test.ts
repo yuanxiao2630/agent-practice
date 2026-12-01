@@ -8,6 +8,8 @@ import { join } from 'node:path'
 const dataDir = await mkdtemp(join(tmpdir(), 'agent-http-test-'))
 process.env.DATA_DIR = dataDir
 process.env.API_DEBUG_CAPTURE = '1'
+process.env.OPENAI_API_KEY = ''
+process.env.DEEPSEEK_BASE_URL = 'https://api.deepseek.com'
 const { createApp } = await import('./app.ts')
 const { flushApiCaptures } = await import('../storage/runtime-cache.ts')
 
@@ -123,6 +125,28 @@ test('POST /api/chat：stream 必须是布尔值', async () => {
     })
     assert.equal(res.status, 400)
     assert.equal(((await res.json()) as any).error, 'stream 必须是布尔值')
+})
+
+test('模型列表标明密钥缺失，聊天拒绝未知或未配置的模型', async () => {
+    const { res, data } = await getJson('/api/models')
+    assert.equal(res.status, 200)
+    assert.equal(data.defaultModelId, 'deepseek')
+    assert.deepEqual(data.models.find((item: { id: string }) => item.id === 'openai'), {
+        id: 'openai', name: 'gpt-5.4-mini', available: false,
+    })
+
+    for (const [modelId, status] of [['other', 400], [null, 400], ['openai', 503]]) {
+        const res = await fetch(`${base}/api/chat`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ message: '你好', modelId }),
+        })
+        assert.equal(res.status, status)
+    }
+    const context = await getJson('/api/context')
+    assert.equal(context.data.running, false)
+    assert.equal(context.data.task, null)
+    assert.deepEqual(context.data.messages.map(({ role }: { role: string }) => role), ['system'])
 })
 
 test('POST /api/reset：清空后只剩 system 消息，并换新的 sessionId', async () => {
