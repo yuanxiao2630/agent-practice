@@ -38,7 +38,17 @@ body {
   border-bottom: 1px solid var(--line);
   flex: none;
 }
-.app-header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+.app-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  white-space: nowrap;
+}
+.app-icon { flex: none; border-radius: 8px; }
 .spacer { flex: 1; }
 
 .model-picker {

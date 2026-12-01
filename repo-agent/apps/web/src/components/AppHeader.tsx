@@ -1,5 +1,6 @@
 import type { ChatModelId, ChatModelInfo } from '@repo-agent/shared'
 import ToolPanel from './ToolPanel.tsx'
+import agentIcon from '../assets/agent-icon.png'
 import type { WorkspaceInfo } from '../types.ts'
 
 const modelProvider: Record<ChatModelId, string> = {
@@ -37,7 +38,10 @@ export default function AppHeader({
 
     return (
         <header className="app-header">
-            <h1>Repo Agent</h1>
+            <h1>
+                <img className="app-icon" src={agentIcon} width={32} height={32} alt="" />
+                Repo Agent
+            </h1>
             <span className={`status ${busy ? 'busy' : status === '已中断' ? 'warn' : ''}`}>
                 {status}
             </span>
