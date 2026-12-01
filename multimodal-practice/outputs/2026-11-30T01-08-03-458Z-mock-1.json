@@ -1,0 +1,106 @@
+{
+  "source": "generateContent",
+  "model": "gemini-4-hydrogen",
+  "mode": "mock",
+  "createdAt": "2026-11-30T01:08:03.457Z",
+  "elapsedMs": 1,
+  "finishReason": "STOP",
+  "warnings": [],
+  "usage": {
+    "prompt_tokens": 912,
+    "candidates_tokens": 361,
+    "thoughts_tokens": 0,
+    "total_tokens": 1273,
+    "by_modality": [
+      {
+        "modality": "TEXT",
+        "tokens": 132
+      },
+      {
+        "modality": "IMAGE",
+        "tokens": 780
+      }
+    ]
+  },
+  "image": {
+    "name": "1.jpg",
+    "mimeType": "image/jpeg",
+    "bytes": 558886
+  },
+  "text": "{\n  \"summary\": \"（模拟结果）一张待分析的图片；这里展示的是真实调用时 JSON 的字段形状。\",\n  \"scene\": {\n    \"type\": \"无法判断\",\n    \"location_guess\": \"无法判断\",\n    \"time_of_day\": \"无法判断\",\n    \"lighting\": \"无法判断\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"画面主体\",\n      \"box_2d\": [\n        120,\n        120,\n        880,\n        880\n      ],\n      \"confidence\": 0.8\n    }\n  ],\n  \"text\": {\n    \"detected\": false,\n    \"language\": \"无法判断\",\n    \"content\": []\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#EAEAEA\",\n      \"name\": \"浅灰\"\n    },\n    {\n      \"hex\": \"#4A4A4A\",\n      \"name\": \"深灰\"\n    }\n  ],\n  \"details\": [\n    \"这是 --mock 生成的占位结果，不是模型真实输出。\",\n    \"配置 GEMINI_API_KEY 后去掉 --mock，即可得到真实分析。\"\n  ],\n  \"possible_question\": \"这张图片里最显眼的物体是什么？\"\n}",
+  "content": {
+    "summary": "（模拟结果）一张待分析的图片；这里展示的是真实调用时 JSON 的字段形状。",
+    "scene": {
+      "type": "无法判断",
+      "location_guess": "无法判断",
+      "time_of_day": "无法判断",
+      "lighting": "无法判断"
+    },
+    "objects": [
+      {
+        "label": "画面主体",
+        "box_2d": [
+          120,
+          120,
+          880,
+          880
+        ],
+        "confidence": 0.8
+      }
+    ],
+    "text": {
+      "detected": false,
+      "language": "无法判断",
+      "content": []
+    },
+    "colors": [
+      {
+        "hex": "#EAEAEA",
+        "name": "浅灰"
+      },
+      {
+        "hex": "#4A4A4A",
+        "name": "深灰"
+      }
+    ],
+    "details": [
+      "这是 --mock 生成的占位结果，不是模型真实输出。",
+      "配置 GEMINI_API_KEY 后去掉 --mock，即可得到真实分析。"
+    ],
+    "possible_question": "这张图片里最显眼的物体是什么？"
+  },
+  "raw": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\n  \"summary\": \"（模拟结果）一张待分析的图片；这里展示的是真实调用时 JSON 的字段形状。\",\n  \"scene\": {\n    \"type\": \"无法判断\",\n    \"location_guess\": \"无法判断\",\n    \"time_of_day\": \"无法判断\",\n    \"lighting\": \"无法判断\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"画面主体\",\n      \"box_2d\": [\n        120,\n        120,\n        880,\n        880\n      ],\n      \"confidence\": 0.8\n    }\n  ],\n  \"text\": {\n    \"detected\": false,\n    \"language\": \"无法判断\",\n    \"content\": []\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#EAEAEA\",\n      \"name\": \"浅灰\"\n    },\n    {\n      \"hex\": \"#4A4A4A\",\n      \"name\": \"深灰\"\n    }\n  ],\n  \"details\": [\n    \"这是 --mock 生成的占位结果，不是模型真实输出。\",\n    \"配置 GEMINI_API_KEY 后去掉 --mock，即可得到真实分析。\"\n  ],\n  \"possible_question\": \"这张图片里最显眼的物体是什么？\"\n}"
+            }
+          ]
+        },
+        "finishReason": "STOP",
+        "index": 0,
+        "avgLogprobs": -0.0312
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 912,
+      "candidatesTokenCount": 361,
+      "totalTokenCount": 1273,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 132
+        },
+        {
+          "modality": "IMAGE",
+          "tokenCount": 780
+        }
+      ]
+    },
+    "modelVersion": "gemini-4-hydrogen",
+    "responseId": "mock-l7rx1jcy"
+  }
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>多模态图片理解练习 · Gemini</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">◒</span>
+        <div>
+          <h1>多模态图片理解练习</h1>
+          <p>上传一张图，看 Gemini 返回的 JSON 到底长什么样</p>
+        </div>
+      </div>
+      <div class="key-state" id="keyState">检查配置中…</div>
+    </header>
+
+    <main class="layout">
+      <section class="panel controls">
+        <div class="field">
+          <label>1. 选择图片</label>
+          <div class="dropzone" id="dropzone" tabindex="0">
+            <input type="file" id="fileInput" accept="image/*" hidden />
+            <div class="dropzone-empty" id="dropEmpty">
+              <strong>拖入图片 / 点击选择</strong>
+              <span>jpg · png · webp，≤ 20MB</span>
+            </div>
+            <img id="preview" alt="预览" hidden />
+          </div>
+          <div class="samples" id="samples"></div>
+        </div>
+
+        <div class="field">
+          <label for="prompt">2. 提示词</label>
+          <textarea id="prompt" rows="10" spellcheck="false"></textarea>
+          <p class="hint">JSON 的字段由 <code>src/schema.js</code> 里的 Schema 决定，提示词只负责说明分析重点。</p>
+        </div>
+
+        <div class="grid2">
+          <div class="field">
+            <label for="model">模型</label>
+            <input id="model" list="models" spellcheck="false" />
+            <datalist id="models">
+              <option value="gemini-4-hydrogen"></option>
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-3.1-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="api">API 风格</label>
+            <select id="api">
+              <option value="generateContent">generateContent（经典）</option>
+              <option value="interactions">interactions（新版推荐）</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="switch">
+          <input type="checkbox" id="mock" />
+          <span>模拟输出（不调 API，先看 JSON 结构）</span>
+        </label>
+
+        <button id="run" class="primary">开始识别</button>
+        <p class="status" id="status"></p>
+      </section>
+
+      <section class="panel result">
+        <div class="result-head">
+          <h2>识别结果</h2>
+          <div class="result-actions">
+            <button id="copy" class="ghost" disabled>复制 content</button>
+            <a id="download" class="ghost" download hidden>下载完整 JSON</a>
+          </div>
+        </div>
+
+        <div class="meta" id="meta">
+          <p class="empty">左侧选择图片并点击「开始识别」，这里会展示模型输出的 JSON。</p>
+        </div>
+
+        <div class="tabs" id="tabs" hidden>
+          <button class="tab active" data-tab="content">content（模型输出）</button>
+          <button class="tab" data-tab="text">text（原始字符串）</button>
+          <button class="tab" data-tab="raw">raw（完整响应）</button>
+        </div>
+        <pre class="code" id="code" hidden></pre>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>坐标已归一化到 0–1000 · 返回值见 <code>src/gemini.js</code> · 完整结果自动存到 <code>outputs/</code></span>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

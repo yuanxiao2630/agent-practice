@@ -1,0 +1,16 @@
+{
+  "name": "multimodal-practice",
+  "version": "1.0.0",
+  "private": true,
+  "description": "用 Google Gemini 做图片理解，观察结构化 JSON 输出的练习",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "cli": "node src/cli.js",
+    "demo": "node src/cli.js assets/samples/classroom-desk.png --mock --save",
+    "check": "node scripts/check.mjs"
+  }
+}

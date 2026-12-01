@@ -1,0 +1,167 @@
+{
+  "source": "generateContent",
+  "model": "gemini-4-hydrogen",
+  "mode": "mock",
+  "createdAt": "2026-11-25T01:06:37.894Z",
+  "elapsedMs": 1,
+  "finishReason": "STOP",
+  "warnings": [],
+  "usage": {
+    "prompt_tokens": 912,
+    "candidates_tokens": 361,
+    "thoughts_tokens": 0,
+    "total_tokens": 1273,
+    "by_modality": [
+      {
+        "modality": "TEXT",
+        "tokens": 132
+      },
+      {
+        "modality": "IMAGE",
+        "tokens": 780
+      }
+    ]
+  },
+  "image": {
+    "name": "classroom-desk.png",
+    "mimeType": "image/png",
+    "bytes": 20066
+  },
+  "text": "{\n  \"summary\": \"一张俯拍的浅木色书桌：正中是一台打开的银色笔记本电脑，左边放着一杯咖啡，右边依次是一盆多肉和一本蓝色封面的《多模态练习手册》，右下角还有一枚回形针。\",\n  \"scene\": {\n    \"type\": \"室内办公桌\",\n    \"location_guess\": \"书房或办公室的桌面\",\n    \"time_of_day\": \"白天\",\n    \"lighting\": \"右上角有暖色自然光，整体均匀\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"笔记本电脑\",\n      \"box_2d\": [\n        479,\n        312,\n        750,\n        651\n      ],\n      \"confidence\": 0.98\n    },\n    {\n      \"label\": \"咖啡杯\",\n      \"box_2d\": [\n        483,\n        99,\n        594,\n        204\n      ],\n      \"confidence\": 0.96\n    },\n    {\n      \"label\": \"多肉盆栽\",\n      \"box_2d\": [\n        442,\n        661,\n        618,\n        758\n      ],\n      \"confidence\": 0.94\n    },\n    {\n      \"label\": \"蓝色书籍\",\n      \"box_2d\": [\n        549,\n        755,\n        701,\n        833\n      ],\n      \"confidence\": 0.93\n    },\n    {\n      \"label\": \"回形针\",\n      \"box_2d\": [\n        778,\n        885,\n        861,\n        923\n      ],\n      \"confidence\": 0.81\n    },\n    {\n      \"label\": \"木质书桌\",\n      \"box_2d\": [\n        0,\n        0,\n        1000,\n        1000\n      ],\n      \"confidence\": 0.99\n    }\n  ],\n  \"text\": {\n    \"detected\": true,\n    \"language\": \"中英混排\",\n    \"content\": [\n      \"COFFEE\",\n      \"多模态练习手册\",\n      \"多模态\"\n    ]\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#E8D9C5\",\n      \"name\": \"浅木色\"\n    },\n    {\n      \"hex\": \"#C3C8CF\",\n      \"name\": \"银灰色\"\n    },\n    {\n      \"hex\": \"#2F5D9E\",\n      \"name\": \"藏蓝色\"\n    }\n  ],\n  \"details\": [\n    \"笔记本电脑屏幕朝上、机身打开，屏幕上有一块蓝色方形图标。\",\n    \"咖啡杯是白色陶瓷杯，杯口露出深褐色咖啡液面，右侧有杯把。\",\n    \"多肉植物由多片深绿色椭圆形叶片组成，种在浅灰色花盆里。\",\n    \"蓝色书籍立在盆栽右侧，封面上是竖排的白色中文标题。\",\n    \"桌面有明显的横向木纹，画面里没有人物出现。\"\n  ],\n  \"possible_question\": \"桌面上从左到右依次摆放了哪四样主要物品？\"\n}",
+  "content": {
+    "summary": "一张俯拍的浅木色书桌：正中是一台打开的银色笔记本电脑，左边放着一杯咖啡，右边依次是一盆多肉和一本蓝色封面的《多模态练习手册》，右下角还有一枚回形针。",
+    "scene": {
+      "type": "室内办公桌",
+      "location_guess": "书房或办公室的桌面",
+      "time_of_day": "白天",
+      "lighting": "右上角有暖色自然光，整体均匀"
+    },
+    "objects": [
+      {
+        "label": "笔记本电脑",
+        "box_2d": [
+          479,
+          312,
+          750,
+          651
+        ],
+        "confidence": 0.98
+      },
+      {
+        "label": "咖啡杯",
+        "box_2d": [
+          483,
+          99,
+          594,
+          204
+        ],
+        "confidence": 0.96
+      },
+      {
+        "label": "多肉盆栽",
+        "box_2d": [
+          442,
+          661,
+          618,
+          758
+        ],
+        "confidence": 0.94
+      },
+      {
+        "label": "蓝色书籍",
+        "box_2d": [
+          549,
+          755,
+          701,
+          833
+        ],
+        "confidence": 0.93
+      },
+      {
+        "label": "回形针",
+        "box_2d": [
+          778,
+          885,
+          861,
+          923
+        ],
+        "confidence": 0.81
+      },
+      {
+        "label": "木质书桌",
+        "box_2d": [
+          0,
+          0,
+          1000,
+          1000
+        ],
+        "confidence": 0.99
+      }
+    ],
+    "text": {
+      "detected": true,
+      "language": "中英混排",
+      "content": [
+        "COFFEE",
+        "多模态练习手册",
+        "多模态"
+      ]
+    },
+    "colors": [
+      {
+        "hex": "#E8D9C5",
+        "name": "浅木色"
+      },
+      {
+        "hex": "#C3C8CF",
+        "name": "银灰色"
+      },
+      {
+        "hex": "#2F5D9E",
+        "name": "藏蓝色"
+      }
+    ],
+    "details": [
+      "笔记本电脑屏幕朝上、机身打开，屏幕上有一块蓝色方形图标。",
+      "咖啡杯是白色陶瓷杯，杯口露出深褐色咖啡液面，右侧有杯把。",
+      "多肉植物由多片深绿色椭圆形叶片组成，种在浅灰色花盆里。",
+      "蓝色书籍立在盆栽右侧，封面上是竖排的白色中文标题。",
+      "桌面有明显的横向木纹，画面里没有人物出现。"
+    ],
+    "possible_question": "桌面上从左到右依次摆放了哪四样主要物品？"
+  },
+  "raw": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\n  \"summary\": \"一张俯拍的浅木色书桌：正中是一台打开的银色笔记本电脑，左边放着一杯咖啡，右边依次是一盆多肉和一本蓝色封面的《多模态练习手册》，右下角还有一枚回形针。\",\n  \"scene\": {\n    \"type\": \"室内办公桌\",\n    \"location_guess\": \"书房或办公室的桌面\",\n    \"time_of_day\": \"白天\",\n    \"lighting\": \"右上角有暖色自然光，整体均匀\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"笔记本电脑\",\n      \"box_2d\": [\n        479,\n        312,\n        750,\n        651\n      ],\n      \"confidence\": 0.98\n    },\n    {\n      \"label\": \"咖啡杯\",\n      \"box_2d\": [\n        483,\n        99,\n        594,\n        204\n      ],\n      \"confidence\": 0.96\n    },\n    {\n      \"label\": \"多肉盆栽\",\n      \"box_2d\": [\n        442,\n        661,\n        618,\n        758\n      ],\n      \"confidence\": 0.94\n    },\n    {\n      \"label\": \"蓝色书籍\",\n      \"box_2d\": [\n        549,\n        755,\n        701,\n        833\n      ],\n      \"confidence\": 0.93\n    },\n    {\n      \"label\": \"回形针\",\n      \"box_2d\": [\n        778,\n        885,\n        861,\n        923\n      ],\n      \"confidence\": 0.81\n    },\n    {\n      \"label\": \"木质书桌\",\n      \"box_2d\": [\n        0,\n        0,\n        1000,\n        1000\n      ],\n      \"confidence\": 0.99\n    }\n  ],\n  \"text\": {\n    \"detected\": true,\n    \"language\": \"中英混排\",\n    \"content\": [\n      \"COFFEE\",\n      \"多模态练习手册\",\n      \"多模态\"\n    ]\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#E8D9C5\",\n      \"name\": \"浅木色\"\n    },\n    {\n      \"hex\": \"#C3C8CF\",\n      \"name\": \"银灰色\"\n    },\n    {\n      \"hex\": \"#2F5D9E\",\n      \"name\": \"藏蓝色\"\n    }\n  ],\n  \"details\": [\n    \"笔记本电脑屏幕朝上、机身打开，屏幕上有一块蓝色方形图标。\",\n    \"咖啡杯是白色陶瓷杯，杯口露出深褐色咖啡液面，右侧有杯把。\",\n    \"多肉植物由多片深绿色椭圆形叶片组成，种在浅灰色花盆里。\",\n    \"蓝色书籍立在盆栽右侧，封面上是竖排的白色中文标题。\",\n    \"桌面有明显的横向木纹，画面里没有人物出现。\"\n  ],\n  \"possible_question\": \"桌面上从左到右依次摆放了哪四样主要物品？\"\n}"
+            }
+          ]
+        },
+        "finishReason": "STOP",
+        "index": 0,
+        "avgLogprobs": -0.0312
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 912,
+      "candidatesTokenCount": 361,
+      "totalTokenCount": 1273,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 132
+        },
+        {
+          "modality": "IMAGE",
+          "tokenCount": 780
+        }
+      ]
+    },
+    "modelVersion": "gemini-4-hydrogen",
+    "responseId": "mock-sk0z6uhe"
+  }
+}

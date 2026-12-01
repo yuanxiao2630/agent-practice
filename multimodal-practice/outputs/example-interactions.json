@@ -1,0 +1,176 @@
+{
+  "source": "interactions",
+  "model": "gemini-4-hydrogen",
+  "mode": "mock",
+  "createdAt": "2026-11-25T01:06:37.932Z",
+  "elapsedMs": 2,
+  "finishReason": "STOP",
+  "warnings": [],
+  "usage": {
+    "prompt_tokens": 912,
+    "candidates_tokens": 361,
+    "thoughts_tokens": 0,
+    "total_tokens": 1273,
+    "by_modality": [
+      {
+        "modality": "text",
+        "tokens": 132
+      },
+      {
+        "modality": "image",
+        "tokens": 780
+      }
+    ]
+  },
+  "image": {
+    "name": "color-chart.png",
+    "mimeType": "image/png",
+    "bytes": 24530
+  },
+  "text": "{\n  \"summary\": \"一张信息图：顶部并排三个红、蓝、绿圆形，下方是对应的柱状图，用 38%、34%、28% 标注三种颜色的占比。\",\n  \"scene\": {\n    \"type\": \"信息图\",\n    \"location_guess\": \"无法判断\",\n    \"time_of_day\": \"无法判断\",\n    \"lighting\": \"均匀的平面光照，无阴影\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"红色圆形\",\n      \"box_2d\": [\n        145,\n        110,\n        405,\n        375\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"蓝色圆形\",\n      \"box_2d\": [\n        145,\n        400,\n        405,\n        665\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"绿色圆形\",\n      \"box_2d\": [\n        145,\n        690,\n        405,\n        955\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"柱状图\",\n      \"box_2d\": [\n        520,\n        220,\n        830,\n        880\n      ],\n      \"confidence\": 0.92\n    },\n    {\n      \"label\": \"标题文字\",\n      \"box_2d\": [\n        872,\n        140,\n        938,\n        860\n      ],\n      \"confidence\": 0.9\n    }\n  ],\n  \"text\": {\n    \"detected\": true,\n    \"language\": \"中文\",\n    \"content\": [\n      \"色彩占比示例\",\n      \"红色 38%\",\n      \"蓝色 34%\",\n      \"绿色 28%\"\n    ]\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#E15554\",\n      \"name\": \"红色\"\n    },\n    {\n      \"hex\": \"#2F6FED\",\n      \"name\": \"蓝色\"\n    },\n    {\n      \"hex\": \"#3FA34D\",\n      \"name\": \"绿色\"\n    }\n  ],\n  \"details\": [\n    \"左侧三个圆形横向排成一列，大小基本一致。\",\n    \"右侧柱状图有三根竖直柱子，颜色与左侧圆形一一对应。\",\n    \"标题「色彩占比示例」位于图片顶部居中，是画面中最大的文字。\",\n    \"背景为白色，圆形与柱子都带细的深色描边。\",\n    \"红色柱子最高，绿色柱子最矮。\"\n  ],\n  \"possible_question\": \"这张图里占比最高的颜色和最低的颜色分别是什么？\"\n}",
+  "content": {
+    "summary": "一张信息图：顶部并排三个红、蓝、绿圆形，下方是对应的柱状图，用 38%、34%、28% 标注三种颜色的占比。",
+    "scene": {
+      "type": "信息图",
+      "location_guess": "无法判断",
+      "time_of_day": "无法判断",
+      "lighting": "均匀的平面光照，无阴影"
+    },
+    "objects": [
+      {
+        "label": "红色圆形",
+        "box_2d": [
+          145,
+          110,
+          405,
+          375
+        ],
+        "confidence": 0.97
+      },
+      {
+        "label": "蓝色圆形",
+        "box_2d": [
+          145,
+          400,
+          405,
+          665
+        ],
+        "confidence": 0.97
+      },
+      {
+        "label": "绿色圆形",
+        "box_2d": [
+          145,
+          690,
+          405,
+          955
+        ],
+        "confidence": 0.97
+      },
+      {
+        "label": "柱状图",
+        "box_2d": [
+          520,
+          220,
+          830,
+          880
+        ],
+        "confidence": 0.92
+      },
+      {
+        "label": "标题文字",
+        "box_2d": [
+          872,
+          140,
+          938,
+          860
+        ],
+        "confidence": 0.9
+      }
+    ],
+    "text": {
+      "detected": true,
+      "language": "中文",
+      "content": [
+        "色彩占比示例",
+        "红色 38%",
+        "蓝色 34%",
+        "绿色 28%"
+      ]
+    },
+    "colors": [
+      {
+        "hex": "#E15554",
+        "name": "红色"
+      },
+      {
+        "hex": "#2F6FED",
+        "name": "蓝色"
+      },
+      {
+        "hex": "#3FA34D",
+        "name": "绿色"
+      }
+    ],
+    "details": [
+      "左侧三个圆形横向排成一列，大小基本一致。",
+      "右侧柱状图有三根竖直柱子，颜色与左侧圆形一一对应。",
+      "标题「色彩占比示例」位于图片顶部居中，是画面中最大的文字。",
+      "背景为白色，圆形与柱子都带细的深色描边。",
+      "红色柱子最高，绿色柱子最矮。"
+    ],
+    "possible_question": "这张图里占比最高的颜色和最低的颜色分别是什么？"
+  },
+  "raw": {
+    "id": "mock_fwj7v62i8u",
+    "object": "interaction",
+    "created": "2026-11-25T01:06:37Z",
+    "updated": "2026-11-25T01:06:37Z",
+    "model": "gemini-4-hydrogen",
+    "status": "completed",
+    "steps": [
+      {
+        "type": "user_input",
+        "status": "done",
+        "content": [
+          {
+            "type": "text",
+            "text": "[mock] 请分析这张图片"
+          },
+          {
+            "type": "image",
+            "mime_type": "image/png",
+            "data": "<base64 omitted>"
+          }
+        ]
+      },
+      {
+        "type": "model_output",
+        "status": "done",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"summary\": \"一张信息图：顶部并排三个红、蓝、绿圆形，下方是对应的柱状图，用 38%、34%、28% 标注三种颜色的占比。\",\n  \"scene\": {\n    \"type\": \"信息图\",\n    \"location_guess\": \"无法判断\",\n    \"time_of_day\": \"无法判断\",\n    \"lighting\": \"均匀的平面光照，无阴影\"\n  },\n  \"objects\": [\n    {\n      \"label\": \"红色圆形\",\n      \"box_2d\": [\n        145,\n        110,\n        405,\n        375\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"蓝色圆形\",\n      \"box_2d\": [\n        145,\n        400,\n        405,\n        665\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"绿色圆形\",\n      \"box_2d\": [\n        145,\n        690,\n        405,\n        955\n      ],\n      \"confidence\": 0.97\n    },\n    {\n      \"label\": \"柱状图\",\n      \"box_2d\": [\n        520,\n        220,\n        830,\n        880\n      ],\n      \"confidence\": 0.92\n    },\n    {\n      \"label\": \"标题文字\",\n      \"box_2d\": [\n        872,\n        140,\n        938,\n        860\n      ],\n      \"confidence\": 0.9\n    }\n  ],\n  \"text\": {\n    \"detected\": true,\n    \"language\": \"中文\",\n    \"content\": [\n      \"色彩占比示例\",\n      \"红色 38%\",\n      \"蓝色 34%\",\n      \"绿色 28%\"\n    ]\n  },\n  \"colors\": [\n    {\n      \"hex\": \"#E15554\",\n      \"name\": \"红色\"\n    },\n    {\n      \"hex\": \"#2F6FED\",\n      \"name\": \"蓝色\"\n    },\n    {\n      \"hex\": \"#3FA34D\",\n      \"name\": \"绿色\"\n    }\n  ],\n  \"details\": [\n    \"左侧三个圆形横向排成一列，大小基本一致。\",\n    \"右侧柱状图有三根竖直柱子，颜色与左侧圆形一一对应。\",\n    \"标题「色彩占比示例」位于图片顶部居中，是画面中最大的文字。\",\n    \"背景为白色，圆形与柱子都带细的深色描边。\",\n    \"红色柱子最高，绿色柱子最矮。\"\n  ],\n  \"possible_question\": \"这张图里占比最高的颜色和最低的颜色分别是什么？\"\n}"
+          }
+        ]
+      }
+    ],
+    "usage": {
+      "total_input_tokens": 912,
+      "total_output_tokens": 361,
+      "total_thought_tokens": 0,
+      "total_tokens": 1273,
+      "total_cached_tokens": 0,
+      "input_tokens_by_modality": [
+        {
+          "modality": "text",
+          "tokens": 132
+        },
+        {
+          "modality": "image",
+          "tokens": 780
+        }
+      ]
+    }
+  }
+}
