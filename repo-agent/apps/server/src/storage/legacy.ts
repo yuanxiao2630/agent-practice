@@ -3,16 +3,17 @@ import { isAbsolute, basename, join } from 'node:path'
 import { sealToolCalls } from '@repo-agent/agent-core'
 import { LEGACY_CHECKPOINT_FILE, LEGACY_LOG_DIR, MAX_ROUNDS, MODEL } from '../config/index.ts'
 import { createTaskState, TaskPhase, TaskStatus } from '../types/task-state.ts'
-import { createCheckpointStore, messageSchema } from './checkpoint.ts'
+import { appLog } from './app-log.ts'
+import { checkpointStore, messageSchema, readCheckpointFile, type Checkpoint } from './checkpoint.ts'
 import { readOptional } from './files.ts'
 import { messageRepo } from './message.repo.ts'
 import { storageId, workspaceRepo } from './workspace.repo.ts'
 
 export async function readLegacyCheckpoint() {
     try {
-        return await createCheckpointStore(LEGACY_CHECKPOINT_FILE).load()
+        return await readCheckpointFile(LEGACY_CHECKPOINT_FILE)
     } catch (error) {
-        console.warn('[migration] 旧 checkpoint 无法导入：', error)
+        appLog.warn('[migration] 旧 checkpoint 无法导入：', error)
         return null
     }
 }
@@ -66,15 +67,17 @@ export async function migrateLegacyLogs(activeSessionId: string, directory = LEG
         task.modelCalls = typeof latest.rounds === 'number' && Number.isSafeInteger(latest.rounds) && latest.rounds >= 0 ? latest.rounds : 0
         sealToolCalls(messages, '已从旧会话导入，工具结果未知')
         try {
-            await messageRepo.save({
+            const snapshot: Checkpoint = {
                 version: 1, sessionId, workspaceId: saved?.id ?? null, profileId: 'repo-helper',
                 lastEventSeq: typeof latest.seq === 'number' && Number.isSafeInteger(latest.seq) && latest.seq >= 0 ? latest.seq : 0,
                 savedAt, messages, task, workspace: workspace?.path ?? null,
                 execution: { model: MODEL, maxRounds: MAX_ROUNDS, round: task.modelCalls, nextAction: 'done', pendingToolCallIds: [] },
-            }, normalizeDate(first?.at))
+            }
+            await checkpointStore.saveHistorical(snapshot)
+            await messageRepo.save(snapshot, normalizeDate(first?.at))
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code) throw error
-            console.warn(`[migration] 跳过无法导入的旧会话 ${sessionId}：`, error instanceof Error ? error.message : error)
+            appLog.warn(`[migration] 跳过无法导入的旧会话 ${sessionId}：`, error instanceof Error ? error.message : error)
         }
     }
 }

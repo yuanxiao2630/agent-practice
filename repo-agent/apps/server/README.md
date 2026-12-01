@@ -22,11 +22,13 @@
 
 ## 存储与恢复
 
-- `.data/sessions/index.json` 按最近更新记录历史及角色。普通会话的 `workspaceId` 为 `null`，仓库会话关联工作区索引。每个会话的 JSONL 首行保存元数据，其余各行保存一条消息，包括工具调用和回执。
+- `.data/sessions/index.json` 按最近更新记录历史及角色。普通会话的 `workspaceId` 为 `null`，仓库会话关联工作区索引。每个会话的 JSONL 逐行保存用户消息及助手答复，会话元数据由索引保存。
 - `.data/workspaces/index.json` 保存已选过的目录及其 ID。手动编辑对应目录的 `memory.md`，可以让代码仓库助手在构建提示词时读取架构记忆。
 - `.data/role-memories/cycling-planner.md` 保存骑行助手的常驻城市、FTP 瓦数和地形偏好。`daily-chat.md` 保存日常回答风格。可以在对话里要求记住、更新或清除偏好，也可以直接编辑文件。
 - `.data/artifacts/<会话 ID>/` 保存该会话的导出文件。骑行助手可使用已确认的 WGS84 轨迹点导出 GPX。从对话下方打开下载链接，历史会话也会显示之前的文件。
-- `.data/sessions/.active.json` 是当前会话 checkpoint。模型和工具的关键进度先写入 checkpoint，结束时同步会话历史。异常重启会标记未完成任务并补齐缺失的工具回执。事件日志另存于 `.data/events`，用于排查。
-- 首次使用默认数据路径时，服务导入 `logs/checkpoint.json` 和 `logs/sessions/*.jsonl` 中的旧会话。每个 ID 只导入一次，原文件保留。可用 `DATA_DIR` 指定另一数据目录。`CHECKPOINT_FILE` 和 `LOG_DIR` 可单独覆盖检查点及事件日志路径。
+- `.data/checkpoints/<会话 ID>.checkpoint.json` 保存各会话最近的一份完整恢复快照。目录中的 `.active.json` 记录当前会话 ID。异常重启会标记未完成任务并补齐缺失的工具回执。删除快照后，已归档对话可从 `.data/sessions` 重新打开并继续。
+- `.data/logs/app.log` 保存服务启动、关闭、警告和异常。`llm-trace.jsonl` 按事件记录模型和工具过程，可用 `sessionId` 和 `taskId` 筛选。旧的 `.data/events` 会合并到追踪文件，原始文件归档在日志目录下。
+- `.data/tmp` 存放调试响应和长工具输出。设置 `API_DEBUG_CAPTURE=1` 后会保存 JSON 接口的响应，单条响应超过 256 KiB 时保存预览。追踪日志中的工具输出超过 64 KiB 时保存预览和缓存路径，聊天会话保留完整上下文。临时文件可按需清理。
+- 首次使用默认数据路径时，服务导入 `logs/checkpoint.json` 和 `logs/sessions/*.jsonl` 中的旧会话。每个 ID 只导入一次，原文件保留。可用 `DATA_DIR` 指定另一数据目录。`CHECKPOINT_DIR` 和 `LOG_DIR` 可分别覆盖断点和日志目录。首次启动会自动拆分旧会话文件，并迁移旧的 `sessions/.active.json`。`CHECKPOINT_FILE` 可指定一个旧版单文件迁移来源。
 
 常用路由包括 `POST /api/chat`、`POST /api/chat/cancel`、`GET /api/sessions`、`POST /api/sessions/select` 和 `POST /api/reset`。服务面向本地单用户，同一时间执行一轮对话。开发时只运行一套使用相同数据目录的服务。

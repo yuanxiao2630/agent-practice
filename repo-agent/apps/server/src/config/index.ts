@@ -62,9 +62,13 @@ export const SESSIONS_DIR = join(DATA_DIR, 'sessions')
 export const WORKSPACES_DIR = join(DATA_DIR, 'workspaces')
 export const ROLE_MEMORIES_DIR = join(DATA_DIR, 'role-memories')
 export const ARTIFACTS_DIR = join(DATA_DIR, 'artifacts')
-export const LOG_DIR = resolve(value('LOG_DIR') ?? join(DATA_DIR, 'events'))
+export const LOG_DIR = resolve(value('LOG_DIR') ?? join(DATA_DIR, 'logs'))
+export const PREVIOUS_EVENT_DIR = join(DATA_DIR, 'events')
+export const TMP_DIR = join(DATA_DIR, 'tmp')
+export const API_DEBUG_CAPTURE = value('API_DEBUG_CAPTURE') === '1'
 if (LOG_DIR === SESSIONS_DIR) throw new Error('LOG_DIR 与会话消息目录必须使用不同路径')
-export const CHECKPOINT_FILE = resolve(value('CHECKPOINT_FILE') ?? join(SESSIONS_DIR, '.active.json'))
+export const CHECKPOINT_DIR = resolve(value('CHECKPOINT_DIR') ?? join(DATA_DIR, 'checkpoints'))
+export const PREVIOUS_CHECKPOINT_FILE = resolve(value('CHECKPOINT_FILE') ?? join(SESSIONS_DIR, '.active.json'))
 export const MIGRATE_LEGACY = !value('DATA_DIR') && !value('CHECKPOINT_FILE') && !value('LOG_DIR')
 
 export const MODEL = value('MODEL') ?? config.model?.name ?? defaultModel.name
@@ -89,12 +93,14 @@ export function mcpConfiguration(): Record<string, McpServerConfig> {
 }
 
 export async function initializeDataDirectory() {
-    await mkdir(ARTIFACTS_DIR, { recursive: true, mode: 0o700 })
+    await Promise.all([ARTIFACTS_DIR, TMP_DIR, CHECKPOINT_DIR].map((directory) => mkdir(directory, { recursive: true, mode: 0o700 })))
     await Promise.all([
         [join(DATA_DIR, 'config.json'), JSON.stringify({ model: defaultModel, mcp: {},
             plugins: [], enableGitCommands: false }, null, 2) + '\n'],
         [join(SESSIONS_DIR, 'index.json'), '[]\n'],
         [join(WORKSPACES_DIR, 'index.json'), '[]\n'],
+        [join(LOG_DIR, 'app.log'), ''],
+        [join(LOG_DIR, 'llm-trace.jsonl'), ''],
     ].map(async ([file, data]) => {
         await mkdir(dirname(file), { recursive: true, mode: 0o700 })
         await writeFile(file, data, { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {

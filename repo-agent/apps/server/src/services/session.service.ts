@@ -4,8 +4,9 @@ import { sealToolCalls } from '@repo-agent/agent-core'
 import type { AgentEventBody, ChatHistory, ChatMessage, ProfileId, Workspace } from '@repo-agent/shared'
 import { MAX_ROUNDS, MODEL } from '../config/index.ts'
 import { checkpointStore, pendingToolCallIds, type Checkpoint, type CheckpointStore } from '../storage/checkpoint.ts'
+import { appLog } from '../storage/app-log.ts'
 import { listArtifacts } from '../storage/artifact.repo.ts'
-import { messageRepo } from '../storage/message.repo.ts'
+import { dialogueMessages, messageRepo, type SessionDialogue } from '../storage/message.repo.ts'
 import { workspaceRepo } from '../storage/workspace.repo.ts'
 import { createTaskState, TaskPhase, TaskStatus, type TaskState } from '../types/task-state.ts'
 import { initialContext } from './prompt.service.ts'
@@ -103,25 +104,17 @@ export async function sessionList() {
 export function selectSession(id: string) {
     return changeSession(async () => {
         if (id !== sessionId) {
-            const snapshot = await messageRepo.load(id)
+            const snapshot = await loadSessionSnapshot(id, checkpointStore)
             if (!snapshot) throw new SessionError(404, '找不到该会话')
-            const workspace = await resolveSavedWorkspace(snapshot)
-            if (!workspace && snapshot.workspace) {
-                snapshot.messages[0] = initialContext(snapshot.profileId ?? 'repo-helper', null)[0]
-            }
-            snapshot.workspace = workspace?.path ?? null
             await archiveSession()
-            await checkpointStore.save(snapshot)
-            applySession(snapshot, workspace)
+            await restoreSnapshot(snapshot, checkpointStore)
         }
         return { ...history(), profileId, workspace: getWorkspace() }
     })
 }
 
 export function history(): ChatHistory {
-    const visible = messages.flatMap((entry): ChatMessage[] => entry.role === 'user'
-        || (entry.role === 'assistant' && entry.content && !entry.tool_calls)
-        ? [{ role: entry.role, content: entry.content }] : [])
+    const visible = dialogueMessages(messages)
     const interrupted = !active && (lastTask?.status === TaskStatus.Interrupted || visible.at(-1)?.role === 'user')
     return { sessionId, messages: visible, interrupted }
 }
@@ -200,7 +193,7 @@ async function resolveSavedWorkspace(checkpoint: Checkpoint) {
         throw new WorkspaceError('工作区路径已变更')
     } catch (error) {
         if (!(error instanceof WorkspaceError)) throw error
-        console.warn('[workspace] 保存的目录不可用')
+        appLog.warn('[workspace] 保存的目录不可用')
         return null
     }
 }
@@ -217,33 +210,81 @@ function applySession(checkpoint: Checkpoint, workspace: Workspace | null) {
     executionConfig = { model: checkpoint.execution.model, maxRounds: checkpoint.execution.maxRounds }
 }
 
-export const archiveSession = () => messageRepo.save(checkpointSnapshot())
+export function archiveSession() {
+    const checkpoint = checkpointSnapshot()
+    return messageRepo.save(checkpoint, checkpoint.task?.startedAt)
+}
 
-/** 恢复上下文与任务状态，保留未完成工具的现场并补齐回执。 */
+function snapshotFromDialogue(dialogue: SessionDialogue): Checkpoint {
+    return {
+        version: 1,
+        sessionId: dialogue.id,
+        profileId: dialogue.profileId,
+        workspaceId: dialogue.workspaceId,
+        lastEventSeq: 0,
+        savedAt: dialogue.updatedAt,
+        task: null,
+        messages: [...initialContext(dialogue.profileId, null), ...dialogue.messages],
+        workspace: null,
+        execution: { model: MODEL, maxRounds: MAX_ROUNDS, round: 0, nextAction: 'done', pendingToolCallIds: [] },
+    }
+}
+
+async function loadSessionSnapshot(id: string, store: CheckpointStore, fallback?: Checkpoint) {
+    let checkpoint = await store.load(id).catch((error: unknown) => {
+        appLog.warn('[checkpoint] 无法加载恢复快照：', error)
+        return null
+    })
+    if (fallback?.sessionId === id && (!checkpoint || Date.parse(fallback.savedAt) >= Date.parse(checkpoint.savedAt))) {
+        checkpoint = fallback
+    }
+    const dialogue = await messageRepo.load(id)
+    if (dialogue && (!checkpoint || Date.parse(dialogue.updatedAt) > Date.parse(checkpoint.savedAt))) {
+        return snapshotFromDialogue(dialogue)
+    }
+    return checkpoint
+}
+
+async function restoreSnapshot(checkpoint: Checkpoint, store: CheckpointStore) {
+    const workspace = await resolveSavedWorkspace(checkpoint)
+    if (checkpoint.workspaceId === undefined && checkpoint.workspace) {
+        const path = checkpoint.workspace
+        checkpoint.workspaceId = (await workspaceRepo.register(workspace ?? { path, name: basename(path) || path })).id
+    }
+    if (checkpoint.workspace !== (workspace?.path ?? null)) {
+        checkpoint.messages[0] = initialContext(checkpoint.profileId ?? 'repo-helper', workspace)[0]
+    }
+    checkpoint.workspace = workspace?.path ?? null
+
+    const task = checkpoint.task
+    if (task?.status === TaskStatus.Running || task?.status === TaskStatus.Pending) {
+        task.status = TaskStatus.Interrupted
+        task.phase = TaskPhase.Done
+        task.interruptedReason = '服务重启，上次任务未结束'
+        task.endedAt = new Date().toISOString()
+    }
+    sealToolCalls(checkpoint.messages, '服务重启，工具结果未知；未自动重试该工具')
+    checkpoint.execution.nextAction = 'done'
+    checkpoint.execution.pendingToolCallIds = []
+
+    await messageRepo.save(checkpoint, task?.startedAt)
+    await store.save(checkpoint)
+    applySession(checkpoint, workspace)
+}
+
+/** 恢复最新快照，缺少快照时从长期对话重建上下文。 */
 export async function restoreSession(store: CheckpointStore = checkpointStore, fallback?: Checkpoint): Promise<boolean> {
     return changeSession(async () => {
-        const checkpoint = await store.load() ?? fallback
+        const activeId = await store.activeId().catch((error: unknown) => {
+            appLog.warn('[checkpoint] 无法读取当前会话，尝试恢复历史：', error)
+            return null
+        })
+        const id = activeId ?? fallback?.sessionId
+        const selected = id ? await loadSessionSnapshot(id, store, fallback) : null
+        const newest = selected ? undefined : (await messageRepo.list())[0]
+        const checkpoint = selected ?? (newest && await loadSessionSnapshot(newest.id, store, fallback))
         if (!checkpoint) return false
-        const workspace = await resolveSavedWorkspace(checkpoint)
-        if (checkpoint.workspaceId === undefined && checkpoint.workspace) {
-            const path = checkpoint.workspace
-            checkpoint.workspaceId = (await workspaceRepo.register(workspace ?? { path, name: basename(path) || path })).id
-        }
-        if (!workspace && checkpoint.workspace) {
-            checkpoint.messages[0] = initialContext(checkpoint.profileId ?? 'repo-helper', null)[0]
-        }
-        checkpoint.workspace = workspace?.path ?? null
-        const task = checkpoint.task
-        if (task?.status === TaskStatus.Running || task?.status === TaskStatus.Pending) {
-            task.status = TaskStatus.Interrupted
-            task.phase = TaskPhase.Done
-            task.interruptedReason = '服务重启，上次任务未结束'
-            task.endedAt = new Date().toISOString()
-        }
-        sealToolCalls(checkpoint.messages, '服务重启，工具结果未知；未自动重试该工具')
-        applySession(checkpoint, workspace)
-        await store.save(checkpointSnapshot())
-        await archiveSession()
+        await restoreSnapshot(checkpoint, store)
         return true
     })
 }

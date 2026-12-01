@@ -1,6 +1,8 @@
 import type { NextFunction, Request, Response } from 'express'
 import { SessionError } from '../services/session.service.ts'
 import { WorkspaceError } from '../services/workspace.service.ts'
+import { appLog } from '../storage/app-log.ts'
+import { captureApiResponse } from '../storage/runtime-cache.ts'
 
 /**
  * 带状态码的「预期内」错误。
@@ -20,6 +22,7 @@ export class HttpError extends Error {
 export function sendJson(res: Response, status: number, data: unknown): void {
     if (res.writableEnded || res.destroyed) return
     res.status(status).json(data)
+    captureApiResponse({ method: res.req.method, path: res.req.path, status, body: data })
 }
 
 type BodyParserError = {
@@ -70,6 +73,6 @@ export function handleError(
         return
     }
 
-    console.error('请求处理失败:', err)
+    appLog.error('请求处理失败：', err)
     sendJson(res, 500, { error: '服务器内部错误' })
 }

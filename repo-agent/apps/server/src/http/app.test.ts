@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const dataDir = await mkdtemp(join(tmpdir(), 'agent-http-test-'))
 process.env.DATA_DIR = dataDir
-process.env.CHECKPOINT_FILE = join(dataDir, 'checkpoint.json')
+process.env.API_DEBUG_CAPTURE = '1'
 const { createApp } = await import('./app.ts')
+const { flushApiCaptures } = await import('../storage/runtime-cache.ts')
 
 /**
  * 路由层集成测试：createApp 不初始化 MCP、不连模型，
@@ -25,6 +26,7 @@ before(async () => {
 
 after(async () => {
     await new Promise<void>((resolve) => app.close(() => resolve()))
+    await flushApiCaptures()
     await rm(dataDir, { recursive: true, force: true })
 })
 
@@ -136,7 +138,7 @@ test('POST /api/reset：清空后只剩 system 消息，并换新的 sessionId',
     assert.equal(data.messages.length, 1)
     assert.equal(data.messages[0].role, 'system')
     assert.equal(data.sessionId, after.data.sessionId)
-    const checkpoint = JSON.parse(await readFile(process.env.CHECKPOINT_FILE!, 'utf8'))
+    const checkpoint = JSON.parse(await readFile(join(dataDir, 'checkpoints', `${data.sessionId}.checkpoint.json`), 'utf8'))
     assert.equal(checkpoint.sessionId, data.sessionId)
     assert.equal(checkpoint.task, null)
     assert.deepEqual(checkpoint.messages, data.messages)
@@ -155,4 +157,16 @@ test('GET /api/workspace/browse：可以列出一级目录', async () => {
     assert.equal(res.status, 200)
     assert.ok(Array.isArray(data.entries))
     assert.equal(typeof data.path, 'string')
+})
+
+test('打开 API 调试捕获后，JSON 响应保存到临时目录', async () => {
+    const { res, data } = await getJson('/api/history?debug=1')
+    assert.equal(res.status, 200)
+    await flushApiCaptures()
+    const directory = join(dataDir, 'tmp')
+    const files = await readdir(directory)
+    const captures = await Promise.all(files.filter((file) => file.startsWith('api-')).map(async (file) =>
+        JSON.parse(await readFile(join(directory, file), 'utf8'))))
+    assert.ok(captures.some((item) => item.path === '/api/history' && item.method === 'GET'
+        && item.status === 200 && item.body.sessionId === data.sessionId))
 })

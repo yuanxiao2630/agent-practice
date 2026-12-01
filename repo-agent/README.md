@@ -27,7 +27,7 @@ npm run dev
 | `packages/shared` | 前后端共享的消息、会话和 SSE 协议 |
 | `packages/agent-core` | 模型适配器、工具循环、工具注册、MCP、技能与角色配置 |
 | `playground` | HTTP 和 SSE 练习及示例输出 |
-| `.data` | 本地模型和 MCP 配置、会话索引、JSONL 消息、工作区和角色记忆、会话导出文件 |
+| `.data` | 本地模型和 MCP 配置、会话索引、JSONL 消息、断点快照、工作区和角色记忆、会话导出文件、运行日志和临时缓存 |
 
 `npm run typecheck` 检查类型，`npm test` 运行测试，`npm run build` 构建前端。
 

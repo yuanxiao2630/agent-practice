@@ -3,6 +3,7 @@ import {
 } from '@repo-agent/agent-core'
 import type { ProfileId } from '@repo-agent/shared'
 import { DATA_DIR, ENABLE_GIT_COMMANDS, mcpConfiguration, PLUGINS, SEARCH_API_KEY } from '../config/index.ts'
+import { appLog } from '../storage/app-log.ts'
 import { sessionTools } from './session-tools.ts'
 
 export const toolRegistry = new ToolRegistry()
@@ -16,7 +17,7 @@ toolRegistry.register('builtin', [
 ])
 
 export async function startTools() {
-    await skills.scan().catch((error: unknown) => console.warn('[skills] 无法扫描技能：', error))
+    await skills.scan().catch((error: unknown) => appLog.warn('[skills] 无法扫描技能：', error))
     if (skills.available(['repo-onboarding']).length) {
         toolRegistry.register('builtin', [loadSkillTool(skills, skills.available(['repo-onboarding']).map((skill) => skill.name))])
     }

@@ -22,8 +22,7 @@ const model = createServer(async (req, res) => {
 })
 await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve))
 process.env.DATA_DIR = dir
-process.env.CHECKPOINT_FILE = join(dir, 'checkpoint.json')
-process.env.LOG_DIR = join(dir, 'events')
+process.env.LOG_DIR = join(dir, 'logs')
 process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${(model.address() as AddressInfo).port}`
 process.env.DEEPSEEK_API_KEY = 'test-only'
 process.env.MAX_ROUNDS = '1'
@@ -184,8 +183,10 @@ test('chat checkpoint：模型回复和工具回执先入上下文，再保存�
     assert.equal(requests[0]?.stream, true)
     assert.equal(requests[1].tools, undefined)
     assert.equal(isRunning(), false)
-    const log = await readFile(join(process.env.LOG_DIR!, `${checkpoint?.sessionId}.jsonl`), 'utf8')
-    const loggedTypes = log.trim().split('\n').map((line) => JSON.parse(line).type)
+    const log = await readFile(join(process.env.LOG_DIR!, 'llm-trace.jsonl'), 'utf8')
+    const loggedTypes = log.trim().split('\n').map((line) => JSON.parse(line) as AgentEvent)
+        .filter((event) => event.taskId === checkpoint?.task?.taskId)
+        .map((event) => event.type)
     assert.deepEqual(
         loggedTypes,
         events.filter((event) => event.type !== 'model.delta').map((event) => event.type),
@@ -269,7 +270,8 @@ test('chat checkpoint：取消请求保存 cancelled，上下文可以恢复', a
 
 test('chat checkpoint：存储故障报告错误，保留上次快照，不再调用模型', async (t) => {
     await resetMessages()
-    const before = await readFile(checkpointStore.file, 'utf8')
+    const file = checkpointStore.fileFor((await checkpointStore.activeId())!)
+    const before = await readFile(file, 'utf8')
     requests.length = 0
     t.mock.method(checkpointStore, 'save', async () => { throw new Error('模拟磁盘写满') })
     const events = await chat('无法保存时应停止')
@@ -278,7 +280,7 @@ test('chat checkpoint：存储故障报告错误，保留上次快照，不再�
     if (last?.type === 'task.failed') assert.match(last.error, /对话保存失败/)
     assert.equal(requests.length, 0)
     assert.equal(isRunning(), false)
-    assert.equal(await readFile(checkpointStore.file, 'utf8'), before)
+    assert.equal(await readFile(file, 'utf8'), before)
 })
 
 test('workspace checkpoint：切换和取消选择都更新快照及会话', async () => {
@@ -362,7 +364,7 @@ test('旧事件日志导入可重复运行，保留原文件和仓库关联', as
     await writeFile(file, data, 'utf8')
     await migrateLegacyLogs('', legacy)
     const snapshot = await messageRepo.load('legacy_session')
-    assert.deepEqual(snapshot?.messages, messages)
+    assert.deepEqual(snapshot?.messages, messages.slice(1))
     assert.ok(snapshot?.workspaceId)
     await migrateLegacyLogs('', legacy)
     assert.equal((await messageRepo.list()).filter((record) => record.id === 'legacy_session').length, 1)
@@ -520,7 +522,7 @@ test('骑行 GPX 按会话导出，可从历史下载并保留同名文件', asy
     assert.equal(xml, await readFile(join(folder, route.filename), 'utf8'))
     assert.match(await readFile(join(folder, 'route_100km_2.gpx'), 'utf8'), /备用路线/)
 
-    await symlink(join(dir, 'checkpoint.json'), join(folder, 'private.gpx'))
+    await symlink(checkpointStore.fileFor(sessionId), join(folder, 'private.gpx'))
     const download = (id: string, filename: string) => fetch(
         `${base}/api/artifacts/download?${new URLSearchParams({ sessionId: id, filename })}`,
     )
@@ -534,4 +536,29 @@ test('骑行 GPX 按会话导出，可从历史下载并保留同名文件', asy
     await restoreSession()
     assert.deepEqual((await (await fetch(`${base}/api/sessions`)).json()).artifacts, artifacts)
     assert.equal((await download(sessionId, route.filename)).status, 200)
+})
+
+test('永久 JSONL 只保留对话，删除快照后可恢复历史继续提问', async () => {
+    const reset = await postJson('/api/reset', { profileId: 'daily-chat' })
+    const { sessionId } = await reset.json()
+    modelToolCalls([{ name: 'read_role_memory', args: {} }])
+    assert.equal((await chat('查看我的偏好', false)).at(-1)?.type, 'task.completed')
+    const file = join(dir, 'sessions', `${sessionId}.jsonl`)
+    const archived = (await readFile(file, 'utf8')).trimEnd().split('\n').map((line) => JSON.parse(line))
+    assert.deepEqual(archived, [
+        { role: 'user', content: '查看我的偏好' }, { role: 'assistant', content: '已处理' },
+    ])
+    assert.ok((await checkpointStore.load(sessionId))?.messages.some((message) => message.role === 'tool'))
+
+    await postJson('/api/reset', { profileId: 'repo-helper' })
+    await rm(checkpointStore.fileFor(sessionId))
+    const opened = await postJson('/api/sessions/select', { sessionId })
+    assert.equal(opened.status, 200)
+    const history = await opened.json()
+    assert.equal(history.profileId, 'daily-chat')
+    assert.deepEqual(history.messages, archived)
+    assert.equal((await checkpointStore.load(sessionId))?.messages[0].role, 'system')
+    respond = (_body, res) => nonStreamCompletion(res, '已继续对话')
+    assert.equal((await chat('补充一个问题', false)).at(-1)?.type, 'task.completed')
+    assert.equal(requests.at(-1).messages[1].content, '查看我的偏好')
 })

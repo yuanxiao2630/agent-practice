@@ -10,7 +10,6 @@ import { createTaskState, TaskPhase, TaskStatus } from '../types/task-state.ts'
 
 const dataDir = await mkdtemp(join(tmpdir(), 'agent-session-test-'))
 process.env.DATA_DIR = dataDir
-process.env.CHECKPOINT_FILE = join(dataDir, 'checkpoint.json')
 const {
     beginRun,
     currentRun,

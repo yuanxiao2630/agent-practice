@@ -1,8 +1,9 @@
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { profileIds, type ChatMessage, type ProfileId } from '@repo-agent/shared'
 import { readOptional, writeAtomic } from './files.ts'
-import { CHECKPOINT_FILE } from '../config/index.ts'
+import { CHECKPOINT_DIR } from '../config/index.ts'
+import { storageId } from './workspace.repo.ts'
 import { TaskPhase, TaskStatus, type TaskState } from '../types/task-state.ts'
 
 export type Checkpoint = {
@@ -55,9 +56,9 @@ const task = z.object({
 })
 const schema = z.object({
     version: z.literal(1),
-    sessionId: nonempty.regex(/^[a-zA-Z0-9_-]+$/),
+    sessionId: storageId,
     profileId: z.enum(profileIds).optional(),
-    workspaceId: nonempty.regex(/^[a-zA-Z0-9_-]+$/).nullable().optional(),
+    workspaceId: storageId.nullable().optional(),
     lastEventSeq: counter,
     savedAt: timestamp,
     task: task.nullable(),
@@ -113,30 +114,73 @@ export function parseCheckpoint(value: unknown): Checkpoint {
     return checkpoint
 }
 
-export function createCheckpointStore(file = CHECKPOINT_FILE) {
+export async function readCheckpointFile(file: string): Promise<Checkpoint | null> {
+    const contents = await readOptional(file)
+    if (contents === null) return null
+    try { return parseCheckpoint(JSON.parse(contents)) } catch (error) {
+        throw new Error(`无法恢复 checkpoint：${file}`, { cause: error })
+    }
+}
+
+const selectionSchema = z.object({ sessionId: storageId })
+
+export function createCheckpointStore(directory = CHECKPOINT_DIR) {
+    const activeFile = join(directory, '.active.json')
+    const fileFor = (id: string) => join(directory, `${storageId.parse(id)}.checkpoint.json`)
     let queue = Promise.resolve()
     let latest = queue
 
-    const save = (checkpoint: Checkpoint): Promise<void> => {
-        // 同步校验和序列化，排队期间消息数组继续变化也不会改变这次快照。
-        const data = `${JSON.stringify(parseCheckpoint(checkpoint), null, 2)}\n`
-        const next = queue.then(() => writeAtomic(file, data))
+    function enqueue(write: () => Promise<void>) {
+        const next = queue.then(write)
         latest = next
-        // 失败仍返回给调用者；队列可继续写，不被一次失败永久堵住。
         queue = next.catch(() => {})
         return next
     }
 
-    const load = async (): Promise<Checkpoint | null> => {
-        await queue
-        const contents = await readOptional(file)
+    async function readActiveId() {
+        const contents = await readOptional(activeFile)
         if (contents === null) return null
-        try { return parseCheckpoint(JSON.parse(contents)) } catch (error) {
-            throw new Error(`无法恢复 checkpoint：${file}`, { cause: error })
+        try { return selectionSchema.parse(JSON.parse(contents)).sessionId } catch (error) {
+            throw new Error(`无法读取当前会话指针：${activeFile}`, { cause: error })
         }
     }
 
-    return { file, save, load, flush: () => latest }
+    async function load(sessionId?: string) {
+        await queue
+        const id = sessionId ?? await readActiveId()
+        if (!id) return null
+        const checkpoint = await readCheckpointFile(fileFor(id))
+        if (checkpoint && checkpoint.sessionId !== id) throw new Error('检查点与会话 ID 不一致')
+        return checkpoint
+    }
+
+    function save(checkpoint: Checkpoint) {
+        // 固定序列化结果后再入队，避免后续消息变更影响已提交的快照。
+        const data = JSON.stringify(parseCheckpoint(checkpoint), null, 2) + '\n'
+        const id = checkpoint.sessionId
+        const selection = JSON.stringify({ sessionId: id }) + '\n'
+        return enqueue(async () => {
+            await writeAtomic(fileFor(id), data)
+            if (await readOptional(activeFile) !== selection) await writeAtomic(activeFile, selection)
+        })
+    }
+
+    function saveHistorical(checkpoint: Checkpoint) {
+        const data = JSON.stringify(parseCheckpoint(checkpoint), null, 2) + '\n'
+        const file = fileFor(checkpoint.sessionId)
+        return enqueue(async () => {
+            if (await readOptional(file) === null) await writeAtomic(file, data)
+        })
+    }
+
+    return {
+        activeFile, fileFor, load, save, saveHistorical,
+        async activeId() {
+            await queue
+            return readActiveId()
+        },
+        flush: () => latest,
+    }
 }
 
 export type CheckpointStore = ReturnType<typeof createCheckpointStore>

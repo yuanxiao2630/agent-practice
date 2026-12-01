@@ -1,8 +1,7 @@
 import { join } from 'node:path'
 import { z } from 'zod'
-import { profileIds, type SessionSummary } from '@repo-agent/shared'
+import { profileIds, type ChatMessage, type ProfileId, type SessionSummary } from '@repo-agent/shared'
 import { SESSIONS_DIR } from '../config/index.ts'
-import { parseCheckpoint, type Checkpoint } from './checkpoint.ts'
 import { readOptional, writeAtomic } from './files.ts'
 import { storageId } from './workspace.repo.ts'
 
@@ -15,6 +14,23 @@ const summarySchema = z.object({
     updatedAt: z.iso.datetime(),
 })
 const summaryList = z.array(summarySchema)
+const dialogueMessage = z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string() })
+type DialogueMessage = z.infer<typeof dialogueMessage>
+export type SessionDialogue = SessionSummary & { messages: DialogueMessage[] }
+
+type DialogueToSave = {
+    sessionId: string
+    profileId?: ProfileId
+    workspaceId?: string | null
+    savedAt: string
+    messages: readonly ChatMessage[]
+}
+
+export function dialogueMessages(messages: readonly ChatMessage[]): DialogueMessage[] {
+    return messages.flatMap((entry): DialogueMessage[] => entry.role === 'user'
+        || (entry.role === 'assistant' && entry.content && !entry.tool_calls)
+        ? [{ role: entry.role, content: entry.content }] : [])
+}
 
 export function createMessageRepo(dir = SESSIONS_DIR) {
     const file = join(dir, 'index.json')
@@ -25,30 +41,30 @@ export function createMessageRepo(dir = SESSIONS_DIR) {
         return content === null ? [] : summaryList.parse(JSON.parse(content))
     }
 
-    async function load(id: string): Promise<Checkpoint | null> {
-        const raw = await readOptional(fileFor(id))
-        if (raw === null) return null
-        const [meta, ...messages] = raw.trimEnd().split('\n').map((row) => JSON.parse(row))
-        const snapshot = parseCheckpoint({ ...meta, messages })
-        if (snapshot.sessionId !== id) throw new Error('会话文件与索引 ID 不一致')
-        return snapshot
+    async function load(id: string): Promise<SessionDialogue | null> {
+        const [raw, index] = await Promise.all([readOptional(fileFor(id)), list()])
+        const entry = index.find((summary) => summary.id === id)
+        if (raw === null || !entry) return null
+        const messages = raw.trimEnd().split('\n').filter((row) => row.trim())
+            .map((row) => dialogueMessage.parse(JSON.parse(row)))
+        return { ...entry, messages }
     }
 
-    async function save(snapshot: Checkpoint, createdAt?: string) {
-        const { messages, ...meta } = parseCheckpoint(snapshot)
+    async function save(dialogue: DialogueToSave, startedAt?: string) {
+        const messages = dialogueMessages(dialogue.messages)
         const first = messages.find((message) => message.role === 'user')
         if (!first) return
         const previous = await list()
+        const stored = previous.find((entry) => entry.id === dialogue.sessionId)
         const summary = summarySchema.parse({
-            id: snapshot.sessionId,
+            id: dialogue.sessionId,
             title: Array.from(first.content.replace(/\s+/g, ' ').trim()).slice(0, 70).join('') || '新对话',
-            workspaceId: snapshot.workspaceId ?? null,
-            profileId: snapshot.profileId ?? 'repo-helper',
-            createdAt: previous.find((entry) => entry.id === snapshot.sessionId)?.createdAt ?? createdAt
-                ?? snapshot.task?.startedAt ?? snapshot.savedAt,
-            updatedAt: snapshot.savedAt,
+            workspaceId: dialogue.workspaceId ?? null,
+            profileId: dialogue.profileId ?? 'repo-helper',
+            createdAt: stored?.createdAt ?? startedAt ?? dialogue.savedAt,
+            updatedAt: dialogue.savedAt,
         })
-        await writeAtomic(fileFor(snapshot.sessionId), [meta, ...messages].map((item) => JSON.stringify(item)).join('\n') + '\n')
+        await writeAtomic(fileFor(dialogue.sessionId), messages.map((item) => JSON.stringify(item)).join('\n') + '\n')
         const index = [summary, ...previous.filter((entry) => entry.id !== summary.id)]
         index.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         await writeAtomic(file, JSON.stringify(index, null, 2) + '\n')

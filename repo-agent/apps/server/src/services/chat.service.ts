@@ -3,6 +3,7 @@ import {
 } from '@repo-agent/agent-core'
 import type { AgentEvent, AgentEventBody } from '@repo-agent/shared'
 import { DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, MAX_ROUNDS, MODEL, REASONING_EFFORT } from '../config/index.ts'
+import { appLog } from '../storage/app-log.ts'
 import { appendEvent, flushEventLog } from '../storage/event-log.ts'
 import { TaskStatus } from '../types/task-state.ts'
 import { buildPrompt } from './prompt.service.ts'
@@ -128,7 +129,7 @@ export async function executeChat(run: ActiveRun, stream: boolean, publish: (eve
             await emit(event)
         } catch (error) {
             const message = `对话保存失败：${error instanceof Error ? error.message : String(error)}`
-            console.error('[chat storage]', error)
+            appLog.error('[chat storage]', error)
             finishRun(run, TaskStatus.Failed, { error: message })
             // 存储故障时仍报告给客户端；旧 checkpoint 保留，重启按 interrupted 恢复。
             publish({
