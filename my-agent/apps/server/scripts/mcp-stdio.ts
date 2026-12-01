@@ -23,4 +23,4 @@ const res = await mcpClient.callTool({
   name: "maps_geo",
   arguments: { address: "上海市浦东新区" }
 });
-console.log(res.content);
+// console.log(res.content);

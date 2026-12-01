@@ -16,7 +16,7 @@ async function main() {
     await amap_mcp.connect();
 
     const tools = await amap_mcp.showToolList();
-    console.log("可用工具：", tools.map((t) => t.function.name));
+    // console.log("可用工具：", tools.map((t) => t.function.name));
   } catch (err) {
     console.error("❌ 异常", err instanceof Error ? err.message : err);
     process.exitCode = 1;

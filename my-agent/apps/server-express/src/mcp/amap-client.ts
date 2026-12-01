@@ -67,7 +67,7 @@ export class AmapMcpClient {
 
     // 1. 查看amap暴露出来全部工具（调试用）
     const toolsList = await this.mcpClient.listTools();
-    console.log("可用工具：", toolsList.tools.map((t) => t.name), "\n");
+    // console.log("可用工具：", toolsList.tools.map((t) => t.name), "\n");
 
     // 简易转换示例（给大模型用）
     const openaiTools: ToolDefinition[] = toolsList.tools.map((t) => ({
