@@ -1029,3 +1029,19 @@ main {
   .session-history li { flex: 0 0 140px; }
   .session-history li + li { margin-top: 0; }
 }
+
+.session-artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.session-artifacts a {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

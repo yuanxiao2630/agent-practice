@@ -3,13 +3,17 @@ import {
 } from '@repo-agent/agent-core'
 import type { ProfileId } from '@repo-agent/shared'
 import { DATA_DIR, ENABLE_GIT_COMMANDS, mcpConfiguration, PLUGINS, SEARCH_API_KEY } from '../config/index.ts'
+import { sessionTools } from './session-tools.ts'
 
 export const toolRegistry = new ToolRegistry()
 export const plugins = new PluginManager()
 const mcp = new McpManager()
 const skills = new SkillLoader()
 
-toolRegistry.register('builtin', createBuiltinTools({ searchApiKey: SEARCH_API_KEY, enableGitCommands: ENABLE_GIT_COMMANDS }))
+toolRegistry.register('builtin', [
+    ...createBuiltinTools({ searchApiKey: SEARCH_API_KEY, enableGitCommands: ENABLE_GIT_COMMANDS }),
+    ...sessionTools,
+])
 
 export async function startTools() {
     await skills.scan().catch((error: unknown) => console.warn('[skills] 无法扫描技能：', error))

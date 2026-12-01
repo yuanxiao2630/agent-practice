@@ -24,6 +24,8 @@
 
 - `.data/sessions/index.json` 按最近更新记录历史及角色。普通会话的 `workspaceId` 为 `null`，仓库会话关联工作区索引。每个会话的 JSONL 首行保存元数据，其余各行保存一条消息，包括工具调用和回执。
 - `.data/workspaces/index.json` 保存已选过的目录及其 ID。手动编辑对应目录的 `memory.md`，可以让代码仓库助手在构建提示词时读取架构记忆。
+- `.data/role-memories/cycling-planner.md` 保存骑行助手的常驻城市、FTP 瓦数和地形偏好。`daily-chat.md` 保存日常回答风格。可以在对话里要求记住、更新或清除偏好，也可以直接编辑文件。
+- `.data/artifacts/<会话 ID>/` 保存该会话的导出文件。骑行助手可使用已确认的 WGS84 轨迹点导出 GPX。从对话下方打开下载链接，历史会话也会显示之前的文件。
 - `.data/sessions/.active.json` 是当前会话 checkpoint。模型和工具的关键进度先写入 checkpoint，结束时同步会话历史。异常重启会标记未完成任务并补齐缺失的工具回执。事件日志另存于 `.data/events`，用于排查。
 - 首次使用默认数据路径时，服务导入 `logs/checkpoint.json` 和 `logs/sessions/*.jsonl` 中的旧会话。每个 ID 只导入一次，原文件保留。可用 `DATA_DIR` 指定另一数据目录。`CHECKPOINT_FILE` 和 `LOG_DIR` 可单独覆盖检查点及事件日志路径。
 

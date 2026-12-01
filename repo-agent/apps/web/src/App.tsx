@@ -48,6 +48,7 @@ export default function App() {
     const switchLock = useRef(false)
     const refreshNumber = useRef(0)
     const locked = busy || switching || workspaceLoading
+    const artifacts = sessions?.artifacts
     const profile = sessions?.profileId ?? 'repo-helper'
 
     const refreshSessions = useCallback(async () => {
@@ -89,14 +90,14 @@ export default function App() {
     const startNew = (next: ProfileId) => void switchSession(async () => {
         const { sessionId, workspace } = await createSession(next)
         setWorkspace(workspace)
-        setSessions((previous) => previous && { ...previous, activeSessionId: sessionId, profileId: next })
+        setSessions((previous) => previous && { ...previous, activeSessionId: sessionId, profileId: next, artifacts: [] })
         clearChat(sessionId)
     })
 
     const activate = (id: string) => void switchSession(async () => {
         const selected = await openSession(id)
         setWorkspace(selected.workspace)
-        setSessions((previous) => previous && { ...previous, activeSessionId: id, profileId: selected.profileId })
+        setSessions((previous) => previous && { ...previous, activeSessionId: id, profileId: selected.profileId, artifacts: [] })
         restore(selected)
     })
 
@@ -120,7 +121,7 @@ export default function App() {
 
     const syncWorkspaceSession = ({ reset, sessionId }: { reset: boolean; sessionId: string }) => {
         if (!reset) return
-        setSessions((previous) => previous && { ...previous, activeSessionId: sessionId })
+        setSessions((previous) => previous && { ...previous, activeSessionId: sessionId, artifacts: [] })
         clearChat(sessionId)
     }
 
@@ -131,7 +132,7 @@ export default function App() {
     useEffect(() => {
         const el = mainRef.current
         if (el) el.scrollTop = el.scrollHeight
-    }, [turns])
+    }, [turns, artifacts?.length])
 
     // Esc 在页面任意位置都能中断，不用先点回输入框
     useEffect(() => {
@@ -218,6 +219,15 @@ export default function App() {
                             {turns.map((turn) => (
                                 <TurnView key={turn.id} turn={turn} />
                             ))}
+                            {artifacts && artifacts.length > 0 && (
+                                <section className="session-artifacts" aria-label="导出文件">
+                                    {artifacts.map(({ filename, downloadUrl }) => (
+                                        <a key={filename} href={downloadUrl} download={filename}>
+                                            下载 {filename}
+                                        </a>
+                                    ))}
+                                </section>
+                            )}
                         </div>
                     </main>
 

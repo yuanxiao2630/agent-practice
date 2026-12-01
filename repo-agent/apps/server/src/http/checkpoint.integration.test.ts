@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer, type ServerResponse } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -400,7 +400,7 @@ test('日常对话从独立会话开始，可恢复历史和原来的仓库会�
     assert.doesNotMatch(request.messages[0].content, /工作区|hello\.txt|仓库架构/)
     assert.deepEqual(request.messages.slice(1), [{ role: 'user', content: '帮我写条生日祝福' }])
     assert.deepEqual(request.tools.map((tool: { function: { name: string } }) => tool.function.name),
-        ['searchWeb', 'getCurrentTime'])
+        ['searchWeb', 'getCurrentTime', 'read_role_memory', 'update_daily_preferences'])
 
     const list = await (await fetch(`${base}/api/sessions`)).json()
     assert.equal(list.profileId, 'daily-chat')
@@ -419,4 +419,119 @@ test('日常对话从独立会话开始，可恢复历史和原来的仓库会�
     assert.equal(restored.profileId, 'daily-chat')
     assert.equal(restored.workspace, null)
     assert.equal(restored.messages.at(-1)?.content, '当然，给你一条生日祝福')
+})
+
+function postJson(path: string, body: unknown) {
+    return fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+}
+
+function modelToolCalls(calls: { name: string; args: unknown }[]) {
+    respond = (body, res) => {
+        if (!body.tools) {
+            nonStreamCompletion(res, '已处理')
+            return
+        }
+        nonStreamCompletion(res, '', calls.map(({ name, args }, index) => ({
+            id: `test-call-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) },
+        })))
+    }
+}
+
+test('角色偏好支持读取、部分更新和删除，切换会话仍保留并按角色隔离', async () => {
+    const { initializeRoleMemories } = await import('../storage/role-memory.repo.ts')
+    await initializeRoleMemories()
+    const cyclingFile = join(dir, 'role-memories', 'cycling-planner.md')
+    const dailyFile = join(dir, 'role-memories', 'daily-chat.md')
+
+    assert.equal((await postJson('/api/reset', { profileId: 'cycling-planner' })).status, 200)
+    modelToolCalls([
+        { name: 'update_cycling_preferences', args: { homeCity: '杭州', ftpWatts: 220, terrain: '偏好平路' } },
+        { name: 'read_role_memory', args: {} },
+    ])
+    const first = await chat('记住我常住杭州，FTP 220 瓦，偏好平路', false)
+    const receipt = first.find((event) => event.type === 'tool.end' && event.name === 'read_role_memory')
+    assert.ok(receipt?.type === 'tool.end' && receipt.status === 'done')
+    assert.match(receipt.content, /常驻城市：杭州/)
+    const initial = await readFile(cyclingFile, 'utf8')
+    assert.match(initial, /FTP（瓦）：220/)
+    assert.match(initial, /地形偏好：偏好平路/)
+    assert.doesNotMatch(await readFile(dailyFile, 'utf8'), /杭州/)
+
+    assert.equal((await postJson('/api/reset', { profileId: 'daily-chat' })).status, 200)
+    modelToolCalls([{ name: 'update_daily_preferences', args: { answerStyle: '先给结论，附一个例子' } }])
+    const dailyRequest = requests.length
+    await chat('记住我喜欢先给结论并附一个例子', false)
+    assert.doesNotMatch(requests[dailyRequest].messages[0].content, /杭州|FTP（瓦）/)
+    assert.match(await readFile(dailyFile, 'utf8'), /回答风格：先给结论，附一个例子/)
+    assert.equal(await readFile(cyclingFile, 'utf8'), initial)
+
+    assert.equal((await postJson('/api/reset', { profileId: 'cycling-planner' })).status, 200)
+    modelToolCalls([{ name: 'update_cycling_preferences', args: { ftpWatts: null, terrain: '偏好爬坡' } }])
+    const cyclingRequest = requests.length
+    await chat('请忘掉 FTP，改成偏好爬坡', false)
+    assert.match(requests[cyclingRequest].messages[0].content, /常驻城市：杭州/)
+    assert.doesNotMatch(requests[cyclingRequest].messages[0].content, /先给结论/)
+    const updated = await readFile(cyclingFile, 'utf8')
+    assert.match(updated, /常驻城市：杭州/)
+    assert.match(updated, /地形偏好：偏好爬坡/)
+    assert.doesNotMatch(updated, /FTP/)
+
+    assert.equal((await postJson('/api/reset', { profileId: 'daily-chat' })).status, 200)
+    respond = (_body, res) => nonStreamCompletion(res, '恢复后的日常对话')
+    await restoreSession()
+    await chat('打个招呼', false)
+    assert.match(requests.at(-1).messages[0].content, /回答风格：先给结论，附一个例子/)
+})
+
+test('骑行 GPX 按会话导出，可从历史下载并保留同名文件', async () => {
+    const start = await postJson('/api/reset', { profileId: 'cycling-planner' })
+    assert.equal(start.status, 200)
+    const { sessionId } = await start.json()
+    const route = {
+        filename: 'route_100km.gpx',
+        title: '路线 & <测试>',
+        points: [{ lat: 30.25, lon: 120.15, elevation: 8 }, { lat: 30.27, lon: 120.19 }],
+    }
+    modelToolCalls([
+        { name: 'export_gpx', args: route },
+        { name: 'export_gpx', args: { ...route, title: '备用路线' } },
+        { name: 'export_gpx', args: { ...route, filename: 'invalid.gpx', points: [route.points[0]] } },
+    ])
+    const events = await chat('把提供的轨迹导出为 GPX', false)
+    const statuses = events.flatMap((event) => event.type === 'tool.end' && event.name === 'export_gpx' ? [event.status] : [])
+    assert.deepEqual(statuses, ['done', 'done', 'failed'])
+    const { artifacts } = await (await fetch(`${base}/api/sessions`)).json()
+    assert.deepEqual(artifacts.map((file: { filename: string }) => file.filename).sort(),
+        ['route_100km.gpx', 'route_100km_2.gpx'])
+
+    const routeArtifact = artifacts.find((item: { filename: string }) => item.filename === route.filename)
+    const file = await fetch(`${base}${routeArtifact.downloadUrl}`)
+    assert.equal(file.status, 200)
+    assert.match(file.headers.get('content-type') ?? '', /^application\/gpx\+xml/)
+    assert.match(file.headers.get('content-disposition') ?? '', /^attachment; filename=(?:"route_100km\.gpx"|route_100km\.gpx)$/)
+    const xml = await file.text()
+    assert.match(xml, /<name>路线 &amp; &lt;测试&gt;<\/name>/)
+    assert.match(xml, /<trkpt lat="30\.25000000" lon="120\.15000000"><ele>8\.00<\/ele><\/trkpt>/)
+    const folder = join(dir, 'artifacts', sessionId)
+    assert.equal(xml, await readFile(join(folder, route.filename), 'utf8'))
+    assert.match(await readFile(join(folder, 'route_100km_2.gpx'), 'utf8'), /备用路线/)
+
+    await symlink(join(dir, 'checkpoint.json'), join(folder, 'private.gpx'))
+    const download = (id: string, filename: string) => fetch(
+        `${base}/api/artifacts/download?${new URLSearchParams({ sessionId: id, filename })}`,
+    )
+    assert.equal((await download(sessionId, 'private.gpx')).status, 404)
+    assert.equal((await download(sessionId, '../checkpoint.json')).status, 400)
+    assert.equal((await download('missing-session', route.filename)).status, 404)
+
+    assert.equal((await postJson('/api/reset', { profileId: 'daily-chat' })).status, 200)
+    assert.deepEqual((await (await fetch(`${base}/api/sessions`)).json()).artifacts, [])
+    assert.equal((await postJson('/api/sessions/select', { sessionId })).status, 200)
+    await restoreSession()
+    assert.deepEqual((await (await fetch(`${base}/api/sessions`)).json()).artifacts, artifacts)
+    assert.equal((await download(sessionId, route.filename)).status, 200)
 })

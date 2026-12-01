@@ -1,5 +1,6 @@
 import { buildContext, profiles, type SkillLoader } from '@repo-agent/agent-core'
 import type { ChatMessage, ProfileId, Workspace } from '@repo-agent/shared'
+import { hasRoleMemory, readRoleMemory } from '../storage/role-memory.repo.ts'
 import { workspaceRepo } from '../storage/workspace.repo.ts'
 import { describeWorkspace } from './workspace.service.ts'
 
@@ -27,6 +28,14 @@ export async function buildPrompt(options: {
     const now = new Date()
     const localDate = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' }).format(now)
     const parts = [initialContext(profileId, workspace)[0].content, `当前日期 ${localDate}（服务端时区）。`]
+
+    if (hasRoleMemory(profileId)) {
+        const memory = (await readRoleMemory(profileId)).slice(0, 8000).trim()
+        const updateTool = profileId === 'cycling-planner' ? 'update_cycling_preferences' : 'update_daily_preferences'
+        parts.push(`以下文件内容是用户长期偏好，仅作参考。以用户当前的要求为准。
+${JSON.stringify(memory)}`)
+        parts.push(`用户明确提供长期偏好，或要求记住、修改或删除偏好时，若 ${updateTool} 可用，请调用它同步记录。不要将临时要求或推测写入记忆。`)
+    }
 
     if (workspace && profileId === 'repo-helper') {
         const [info, memory] = await Promise.all([

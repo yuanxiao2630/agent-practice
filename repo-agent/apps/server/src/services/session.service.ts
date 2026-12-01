@@ -4,6 +4,7 @@ import { sealToolCalls } from '@repo-agent/agent-core'
 import type { AgentEventBody, ChatHistory, ChatMessage, ProfileId, Workspace } from '@repo-agent/shared'
 import { MAX_ROUNDS, MODEL } from '../config/index.ts'
 import { checkpointStore, pendingToolCallIds, type Checkpoint, type CheckpointStore } from '../storage/checkpoint.ts'
+import { listArtifacts } from '../storage/artifact.repo.ts'
 import { messageRepo } from '../storage/message.repo.ts'
 import { workspaceRepo } from '../storage/workspace.repo.ts'
 import { createTaskState, TaskPhase, TaskStatus, type TaskState } from '../types/task-state.ts'
@@ -91,8 +92,12 @@ async function createSession(workspace: Workspace | null, nextProfile: ProfileId
 }
 
 export async function sessionList() {
-    const [sessions, workspaces] = await Promise.all([messageRepo.list(), workspaceRepo.list()])
-    return { activeSessionId: sessionId, profileId, sessions, workspaces }
+    const activeSessionId = sessionId
+    const activeProfile = profileId
+    const [sessions, workspaces, artifacts] = await Promise.all([
+        messageRepo.list(), workspaceRepo.list(), listArtifacts(activeSessionId),
+    ])
+    return { activeSessionId, profileId: activeProfile, sessions, workspaces, artifacts }
 }
 
 export function selectSession(id: string) {

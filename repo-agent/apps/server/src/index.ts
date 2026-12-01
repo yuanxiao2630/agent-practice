@@ -6,12 +6,13 @@ import { abortError } from '@repo-agent/agent-core'
 import { checkpointStore } from './storage/checkpoint.ts'
 import { currentRun, getSessionId, restoreSession } from './services/session.service.ts'
 import { migrateLegacyLogs, readLegacyCheckpoint } from './storage/legacy.ts'
+import { initializeRoleMemories } from './storage/role-memory.repo.ts'
 
 if (!DEEPSEEK_API_KEY) {
     console.warn('[config] 模型 API 密钥尚未设置，请检查 model.apiKeyEnv 或 DEEPSEEK_API_KEY')
 }
 
-await initializeDataDirectory()
+await Promise.all([initializeDataDirectory(), initializeRoleMemories()])
 const restored = await restoreSession()
 if (MIGRATE_LEGACY) {
     if (!restored) {

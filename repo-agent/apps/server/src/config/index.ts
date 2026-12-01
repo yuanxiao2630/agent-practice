@@ -61,6 +61,8 @@ export const BODY_LIMIT = positiveInteger('BODY_LIMIT', 1_000_000)
 export const WEB_DIST = fileURLToPath(new URL('../../../web/dist', import.meta.url))
 export const SESSIONS_DIR = join(DATA_DIR, 'sessions')
 export const WORKSPACES_DIR = join(DATA_DIR, 'workspaces')
+export const ROLE_MEMORIES_DIR = join(DATA_DIR, 'role-memories')
+export const ARTIFACTS_DIR = join(DATA_DIR, 'artifacts')
 export const LOG_DIR = resolve(value('LOG_DIR') ?? join(DATA_DIR, 'events'))
 if (LOG_DIR === SESSIONS_DIR) throw new Error('LOG_DIR 与会话消息目录必须使用不同路径')
 export const CHECKPOINT_FILE = resolve(value('CHECKPOINT_FILE') ?? join(SESSIONS_DIR, '.active.json'))
@@ -88,6 +90,7 @@ export function mcpConfiguration(): Record<string, McpServerConfig> {
 }
 
 export async function initializeDataDirectory() {
+    await mkdir(ARTIFACTS_DIR, { recursive: true, mode: 0o700 })
     await Promise.all([
         [join(DATA_DIR, 'config.json'), JSON.stringify({ model: defaultModel, mcp: {},
             plugins: [], enableGitCommands: false }, null, 2) + '\n'],

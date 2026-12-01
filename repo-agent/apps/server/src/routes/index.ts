@@ -1,3 +1,4 @@
+import { downloadArtifactRoute } from './artifact.route.ts'
 import { cancelChatRoute, chatRoute } from './chat.route.ts'
 import { contextRoute, historyRoute, listSessionsRoute, resetRoute, selectSessionRoute } from './session.route.ts'
 import { getToolsRoute, toggleToolRoute } from './tools.route.ts'
@@ -22,6 +23,7 @@ export const routes: Route[] = [
     { method: 'post', path: '/api/reset', json: true, handler: resetRoute },
 
     { method: 'get', path: '/api/sessions', handler: listSessionsRoute },
+    { method: 'get', path: '/api/artifacts/download', handler: downloadArtifactRoute },
     { method: 'post', path: '/api/sessions/select', json: true, handler: selectSessionRoute },
 
     // 工作区

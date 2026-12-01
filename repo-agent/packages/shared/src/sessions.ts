@@ -1,3 +1,4 @@
+import type { SessionArtifact } from './artifacts.ts'
 import type { ChatMessage } from './events.ts'
 
 export const profileIds = ['repo-helper', 'cycling-planner', 'daily-chat'] as const
@@ -30,6 +31,7 @@ export type SessionList = {
     profileId: ProfileId
     sessions: SessionSummary[]
     workspaces: SavedWorkspace[]
+    artifacts: SessionArtifact[]
 }
 
 export type ChatHistory = {
