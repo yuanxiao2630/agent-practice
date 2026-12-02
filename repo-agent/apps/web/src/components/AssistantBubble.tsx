@@ -1,34 +1,43 @@
-import { useState } from 'react'
-import Markdown from './Markdown.tsx'
+import { Suspense, lazy, useState } from 'react'
+import { CheckOutlined, CopyOutlined } from '@ant-design/icons'
+import { Avatar, Button, Tooltip } from 'antd'
+import agentIcon from '../assets/agent-icon.png'
 
-const COLLAPSE_AT = 420
+const Markdown = lazy(() => import('./Markdown.tsx'))
 
-/** 回答太长时先折起来，点「展开全文」再看完整内容；流式中不折叠，避免不断跳动 */
-export default function AssistantBubble({
-    text,
-    streaming = false,
-}: {
-    text: string
-    streaming?: boolean
-}) {
-    const [expanded, setExpanded] = useState(false)
-    const long = !streaming && text.length > COLLAPSE_AT
+export default function AssistantBubble({ text, streaming }: { text: string; streaming?: boolean }) {
+    const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+
+    async function copy() {
+        try {
+            await navigator.clipboard.writeText(text)
+            setCopyState('copied')
+        } catch {
+            setCopyState('failed')
+        }
+    }
+
+    const copyLabel = copyState === 'copied' ? '已复制' : copyState === 'failed' ? '复制失败，点击重试' : '复制回答'
 
     return (
-        <div className="msg assistant">
-            <div className="label">Agent</div>
-            <div className={`bubble assistant ${long && !expanded ? 'clamped' : ''}`}>
-                <div className="bubble-text markdown">
-                    <Markdown text={text} />
+        <div className="assistant-message">
+            <Avatar src={agentIcon} size={36} shape="square" alt="" />
+            <div className="assistant-content">
+                <div className="message-label">Repo Agent</div>
+                <div className="markdown">
+                    <Suspense fallback={<div className="markdown-fallback">{text}</div>}>
+                        <Markdown text={text} />
+                    </Suspense>
                     {streaming && <span className="stream-cursor" aria-hidden="true" />}
                 </div>
-                {long && !expanded && <div className="fade" />}
+                {!streaming && (
+                    <Tooltip title={copyLabel} onOpenChange={(open) => { if (!open) setCopyState('idle') }}>
+                        <Button type="text" size="small" icon={copyState === 'copied' ? <CheckOutlined aria-hidden="true" /> : <CopyOutlined aria-hidden="true" />}
+                            aria-label={copyLabel}
+                            onClick={() => void copy()} />
+                    </Tooltip>
+                )}
             </div>
-            {long && (
-                <button type="button" className="link-btn" onClick={() => setExpanded((v) => !v)}>
-                    {expanded ? '收起' : '展开全文'}
-                </button>
-            )}
         </div>
     )
 }

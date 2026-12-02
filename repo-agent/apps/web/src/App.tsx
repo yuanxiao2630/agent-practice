@@ -1,18 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowDownOutlined, DownloadOutlined } from '@ant-design/icons'
+import { Button, Drawer, Grid, Input, Spin, type GetRef } from 'antd'
 import type { ChatModelList, ProfileId, SessionList } from '@repo-agent/shared'
 import { fetchChatModels } from './api/chat.ts'
 import { createSession, fetchSessions, openSession } from './api/sessions.ts'
+import type { ColorThemeId } from './colorThemes.ts'
 import SessionSidebar from './components/SessionSidebar.tsx'
 import AppHeader from './components/AppHeader.tsx'
+import ChatWelcome from './components/ChatWelcome.tsx'
 import Composer from './components/Composer.tsx'
 import TurnView from './components/TurnView.tsx'
-import WorkspaceDialog from './components/WorkspaceDialog.tsx'
 import { useChat } from './hooks/useChat.ts'
 import { useWorkspace } from './hooks/useWorkspace.ts'
+
+const WorkspaceDialog = lazy(() => import('./components/WorkspaceDialog.tsx'))
 
 const MODEL_PREF_KEY = 'repo-agent.chat-model'
 const STREAM_PREF_KEY = 'repo-agent.stream-output'
 const LEGACY_STREAM_PREF_KEY = 'my-agent.stream-output'
+
+function isNearLatest(main: HTMLElement) {
+    return main.scrollHeight - main.clientHeight - main.scrollTop <= 64
+}
 
 /** 默认开启流式；localStorage 不可用时退回默认值，不影响对话 */
 function readStreamPreference(): boolean {
@@ -25,7 +34,10 @@ function readStreamPreference(): boolean {
     }
 }
 
-export default function App() {
+export default function App({ colorTheme, onColorThemeChange }: {
+    colorTheme: ColorThemeId
+    onColorThemeChange: (theme: ColorThemeId) => void
+}) {
     const {
         turns,
         busy,
@@ -83,7 +95,8 @@ export default function App() {
 
     const [sessions, setSessions] = useState<SessionList | null>(null)
     const [sessionError, setSessionError] = useState('')
-    const [switching, setSwitching] = useState(false)
+    const [sessionChange, setSessionChange] = useState<{ historyId?: string } | null>(null)
+    const switching = sessionChange !== null
     const switchLock = useRef(false)
     const refreshNumber = useRef(0)
     const locked = busy || switching || workspaceLoading
@@ -110,10 +123,13 @@ export default function App() {
         return () => { refreshNumber.current++ }
     }, [refreshSessions])
 
-    const switchSession = useCallback(async (action: () => Promise<void>, reportError = true) => {
+    const switchSession = useCallback(async (
+        action: () => Promise<void>,
+        { reportError = true, historyId }: { reportError?: boolean; historyId?: string } = {},
+    ) => {
         if (busy || workspaceLoading || switchLock.current) return
         switchLock.current = true
-        setSwitching(true)
+        setSessionChange({ historyId })
         try {
             await action()
             await refreshSessions()
@@ -122,7 +138,7 @@ export default function App() {
             setSessionError(error instanceof Error ? error.message : String(error))
         } finally {
             switchLock.current = false
-            setSwitching(false)
+            setSessionChange(null)
         }
     }, [busy, workspaceLoading, refreshSessions])
 
@@ -133,16 +149,70 @@ export default function App() {
         clearChat(sessionId)
     })
 
-    const activate = (id: string) => void switchSession(async () => {
-        const selected = await openSession(id)
-        setWorkspace(selected.workspace)
-        setSessions((previous) => previous && { ...previous, activeSessionId: id, profileId: selected.profileId, artifacts: [] })
-        restore(selected)
-    })
+    function activate(id: string) {
+        if (id === sessions?.activeSessionId) return
+        void switchSession(async () => {
+            const selected = await openSession(id)
+            setWorkspace(selected.workspace)
+            setSessions((previous) => previous && { ...previous, activeSessionId: id, profileId: selected.profileId, artifacts: [] })
+            restore(selected)
+        }, { historyId: id })
+    }
 
-    const [pickerOpen, setPickerOpen] = useState(false)
+    const [picker, setPicker] = useState<'open' | 'closed' | null>(null)
     const [streamOutput, setStreamOutput] = useState(readStreamPreference)
+    const [draft, setDraft] = useState('')
+    const [historyOpen, setHistoryOpen] = useState(false)
+    const [showLatest, setShowLatest] = useState(false)
+    const screens = Grid.useBreakpoint()
+    const inputRef = useRef<GetRef<typeof Input.TextArea>>(null)
     const mainRef = useRef<HTMLElement>(null)
+    const chatWrapRef = useRef<HTMLDivElement>(null)
+    const followLatest = useRef(true)
+    const activeSessionId = sessions?.activeSessionId
+    const conversationLoading = workspaceLoading || switching
+
+    const pauseAutoScroll = useCallback(() => {
+        followLatest.current = false
+    }, [])
+
+    useEffect(() => {
+        if (screens.md) setHistoryOpen(false)
+    }, [screens.md])
+
+    function scrollToLatest() {
+        followLatest.current = true
+        const main = mainRef.current
+        if (main) main.scrollTop = main.scrollHeight
+        setShowLatest(false)
+    }
+
+    useLayoutEffect(scrollToLatest, [activeSessionId])
+
+    useLayoutEffect(() => {
+        const main = mainRef.current
+        if (main && followLatest.current) main.scrollTop = main.scrollHeight
+    }, [turns, artifacts?.length, conversationLoading])
+
+    useEffect(() => {
+        const main = mainRef.current
+        const chatWrap = chatWrapRef.current
+        if (!main || !chatWrap) return
+        const observer = new ResizeObserver(() => {
+            if (followLatest.current) main.scrollTop = main.scrollHeight
+            else setShowLatest(!isNearLatest(main))
+        })
+        observer.observe(main)
+        observer.observe(chatWrap)
+        return () => observer.disconnect()
+    }, [])
+
+    function handleScroll() {
+        const main = mainRef.current
+        if (!main) return
+        followLatest.current = isNearLatest(main)
+        setShowLatest(!followLatest.current)
+    }
 
     // 记住用户选择：下次打开页面继续沿用，但只在发送那一刻读取
     const updateStreamOutput = useCallback((next: boolean) => {
@@ -155,7 +225,8 @@ export default function App() {
     }, [])
 
     const openPicker = useCallback(() => {
-        if (!locked) setPickerOpen(true)
+        if (locked) return
+        setPicker('open')
     }, [locked])
 
     const syncWorkspaceSession = ({ reset, sessionId }: { reset: boolean; sessionId: string }) => {
@@ -164,20 +235,14 @@ export default function App() {
         clearChat(sessionId)
     }
 
-    const handleChoose = (path: string) => switchSession(async () => syncWorkspaceSession(await choose(path)), false)
-    const handleClear = () => switchSession(async () => syncWorkspaceSession(await clearWorkspace()), false)
-
-    // 新消息、工具步骤、流式事件都会让 turns 变化，统一滚到底部
-    useEffect(() => {
-        const el = mainRef.current
-        if (el) el.scrollTop = el.scrollHeight
-    }, [turns, artifacts?.length])
+    const handleChoose = (path: string) => switchSession(async () => syncWorkspaceSession(await choose(path)), { reportError: false })
+    const handleClear = () => switchSession(async () => syncWorkspaceSession(await clearWorkspace()), { reportError: false })
 
     // Esc 在页面任意位置都能中断，不用先点回输入框
     useEffect(() => {
         if (!busy) return
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return
+            if (e.key !== 'Escape' || e.defaultPrevented) return
             e.preventDefault()
             void cancel()
         }
@@ -185,122 +250,94 @@ export default function App() {
         return () => window.removeEventListener('keydown', onKeyDown)
     }, [busy, cancel])
 
-    return (
-        <>
-            <AppHeader
-                status={status}
-                busy={busy}
-                workspace={workspace}
-                workspaceLoading={workspaceLoading || switching}
-                models={models}
-                modelId={selectedModel?.id}
-                onRetryModels={modelLoadFailed ? retryModels : undefined}
-                onModelChange={updateModel}
-                streamOutput={streamOutput}
-                onToggleStreamOutput={updateStreamOutput}
-                onOpenWorkspace={profile === 'daily-chat' ? undefined : openPicker}
-            />
+    const sidebar = (
+        <SessionSidebar data={sessions} error={sessionError}
+            colorTheme={colorTheme} onColorThemeChange={onColorThemeChange}
+            locked={locked && sessionChange?.historyId === undefined} loadingHistoryId={sessionChange?.historyId}
+            onNew={(next) => { setHistoryOpen(false); startNew(next) }}
+            onOpen={(id) => { setHistoryOpen(false); activate(id) }}
+            onRetry={() => void refreshSessions()} />
+    )
 
-            <div className="conversation-layout">
-                <SessionSidebar data={sessions} error={sessionError} locked={locked} onNew={startNew}
-                    onOpen={activate} onRetry={() => void refreshSessions()} />
-                <div className="conversation-content">
-                    <main ref={mainRef}>
-                        <div className="wrap">
-                            {workspaceLoading ? (
-                                <div className="empty">
-                                    <p className="muted">正在读取仓库状态…</p>
+    return (
+        <div className="app-shell">
+            <div className="desktop-sidebar">{sidebar}</div>
+            <Drawer title="会话导航" placement="left" size="min(306px, 90vw)"
+                open={!screens.md && historyOpen} onClose={() => setHistoryOpen(false)}
+                classNames={{ body: 'history-drawer-body' }} destroyOnHidden>
+                {sidebar}
+            </Drawer>
+
+            <div className="conversation-content">
+                <AppHeader profile={profile} status={status} busy={busy} locked={locked}
+                    workspace={workspace} workspaceLoading={workspaceLoading}
+                    onOpenHistory={() => setHistoryOpen(true)} onOpenWorkspace={openPicker} />
+
+                <div className="conversation-scroll">
+                    <main ref={mainRef} className="chat-scroll" tabIndex={-1}
+                        onScroll={handleScroll} aria-label="对话内容">
+                        <div ref={chatWrapRef} className={turns.length && !conversationLoading ? 'chat-wrap has-turns' : 'chat-wrap'}>
+                            {conversationLoading ? (
+                                <div className="panel-loading chat-loading" role="status">
+                                    <Spin /> <span>{switching ? '正在切换会话…' : '正在读取工作区…'}</span>
                                 </div>
-                            ) : (
-                                turns.length === 0 &&
-                                (profile === 'daily-chat' ? (
-                                    <div className="empty">
-                                        <p className="empty-title">日常对话</p>
-                                        <p className="muted">聊聊日常，或者一起写作、翻译和整理思路。</p>
-                                    </div>
-                                ) : profile === 'cycling-planner' ? (
-                                    <div className="empty">
-                                        <p className="empty-title">骑行路线规划</p>
-                                        <p className="muted">输入起点、终点和希望骑行的距离。</p>
-                                    </div>
-                                ) : !workspace ? (
-                                    <div className="empty">
-                                        <div className="empty-icon" aria-hidden="true">
-                                            📁
-                                        </div>
-                                        <p className="empty-title">未选择工作区</p>
-                                        <p className="muted">
-                                            可以直接进行普通对话；选择目录后，Agent 才能读取其中的文件。
-                                        </p>
-                                        <button
-                                            type="button"
-                                            className="primary empty-cta"
-                                            onClick={openPicker}
-                                            disabled={busy}
-                                        >
-                                            ＋ 选择仓库目录
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div className="empty">
-                                        <p>
-                                            正在处理 <strong>{workspace.name}</strong>
-                                        </p>
-                                        <p className="workspace-path-line muted" title={workspace.path}>
-                                            {workspace.path}
-                                        </p>
-                                        <p className="muted">
-                                            输入一个问题，Agent 会先调工具查看仓库，再给结论。
-                                        </p>
-                                        <p className="muted">
-                                            生成过程中可以随时点「停止」或按 Esc 中断；回答下方「查看上下文」能看到完整 messages。
-                                        </p>
-                                    </div>
-                                ))
+                            ) : !turns.length && (
+                                <ChatWelcome profile={profile} workspace={workspace} locked={locked}
+                                    onPickWorkspace={openPicker}
+                                    onPickPrompt={(value) => {
+                                        setDraft(value)
+                                        inputRef.current?.focus({ cursor: 'end' })
+                                    }} />
                             )}
 
-                            {turns.map((turn) => (
-                                <TurnView key={turn.id} turn={turn} />
-                            ))}
-                            {artifacts && artifacts.length > 0 && (
-                                <section className="session-artifacts" aria-label="导出文件">
-                                    {artifacts.map(({ filename, downloadUrl }) => (
-                                        <a key={filename} href={downloadUrl} download={filename}>
-                                            下载 {filename}
-                                        </a>
-                                    ))}
-                                </section>
+                            {!conversationLoading && (
+                                <div key={activeSessionId}>
+                                    {turns.map((turn) => <TurnView key={turn.id} turn={turn} onInspect={pauseAutoScroll} />)}
+                                    {artifacts && artifacts.length > 0 && (
+                                        <section className="session-artifacts" aria-label="导出文件">
+                                            {artifacts.map(({ filename, downloadUrl }) => (
+                                                <Button key={filename} href={downloadUrl} download={filename}
+                                                    icon={<DownloadOutlined aria-hidden="true" />}>
+                                                    {filename}
+                                                </Button>
+                                            ))}
+                                        </section>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </main>
-
-                    <Composer
-                        busy={busy}
-                        cancelling={cancelling}
-                        switching={switching || workspaceLoading || !selectedModel}
-                        showWorkspaceHint={!workspace && profile === 'repo-helper' && !workspaceLoading}
-                        onPickWorkspace={openPicker}
-                        onSend={(text) => {
-                            if (switchLock.current || !selectedModel) return
-                            void send(text, {
-                                stream: streamOutput, sessionId: sessions?.activeSessionId, modelId: selectedModel.id,
-                            }).then(refreshSessions)
-                        }}
-                        onCancel={cancel}
-                    />
-
+                    {showLatest && (
+                        <Button className="jump-latest" shape="round" icon={<ArrowDownOutlined aria-hidden="true" />} onClick={() => {
+                            scrollToLatest()
+                            mainRef.current?.focus({ preventScroll: true })
+                        }}>
+                            回到最新消息
+                        </Button>
+                    )}
                 </div>
+
+                <Composer value={draft} onChange={setDraft} inputRef={inputRef} busy={busy} cancelling={cancelling}
+                    locked={locked} models={models} modelId={selectedModel?.id}
+                    onRetryModels={modelLoadFailed ? retryModels : undefined} onModelChange={updateModel}
+                    streamOutput={streamOutput} onToggleStreamOutput={updateStreamOutput}
+                    onSend={(message) => {
+                        if (switchLock.current || locked || !selectedModel) return
+                        setDraft('')
+                        scrollToLatest()
+                        void send(message, { stream: streamOutput, sessionId: activeSessionId, modelId: selectedModel.id })
+                            .then(refreshSessions)
+                    }}
+                    onCancel={cancel} />
             </div>
 
-            <WorkspaceDialog
-                open={pickerOpen}
-                busy={locked}
-                current={workspace}
-                hasConversation={turns.length > 0}
-                onClose={() => setPickerOpen(false)}
-                onChoose={handleChoose}
-                onClear={handleClear}
-            />
-        </>
+            {picker && (
+                <Suspense fallback={null}>
+                    <WorkspaceDialog open={picker === 'open'} busy={locked} current={workspace}
+                        hasConversation={turns.length > 0} onClose={() => setPicker('closed')}
+                        onChoose={handleChoose} onClear={handleClear} />
+                </Suspense>
+            )}
+        </div>
     )
 }

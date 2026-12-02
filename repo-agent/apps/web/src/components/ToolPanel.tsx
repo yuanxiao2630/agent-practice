@@ -1,115 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchTools, toggleTools } from '../api/tools.ts'
-import type { ToolToggleTarget } from '../api/tools.ts'
+import { SettingOutlined } from '@ant-design/icons'
+import { Alert, Button, Checkbox, Drawer, Empty, Space, Spin, Switch, Tag } from 'antd'
+import { fetchTools, toggleTools, type ToolToggleTarget } from '../api/tools.ts'
 import type { ToolInfo, ToolSource } from '../types.ts'
 
-const SOURCE_LABEL: Record<ToolInfo['source'], string> = {
-    builtin: '内置',
-    mcp: 'MCP',
-    plugin: '插件',
+const sourceLabels: Record<ToolSource, string> = {
+    builtin: '内置工具',
+    mcp: 'MCP 工具',
+    plugin: '插件工具',
 }
-
-type ToggleHandler = (target: ToolToggleTarget, enabled: boolean) => void
-type GroupToggleHandler = (source: ToolSource, enabled: boolean) => void
 
 function targetKey(target: ToolToggleTarget): string {
     return 'name' in target ? `name:${target.name}` : `source:${target.source}`
 }
 
-function ToolRow({
-    tool,
-    disabled,
-    onToggle,
-}: {
-    tool: ToolInfo
-    disabled: boolean
-    onToggle: ToggleHandler
-}) {
-    return (
-        <div className={`tool-item ${tool.enabled ? '' : 'off'}`}>
-            <div className="tool-info">
-                <div className="tool-name-row">
-                    <span className="tool-name">{tool.name}</span>
-                    <span className={`tool-source ${tool.source}`}>{SOURCE_LABEL[tool.source]}</span>
-                </div>
-                <p className="tool-desc">{tool.description || '（暂无描述）'}</p>
-            </div>
-
-            <button
-                type="button"
-                role="switch"
-                aria-checked={tool.enabled}
-                aria-label={`${tool.enabled ? '停用' : '启用'} ${tool.name}`}
-                className={`switch ${tool.enabled ? 'on' : ''}`}
-                disabled={disabled}
-                onClick={() => onToggle({ name: tool.name }, !tool.enabled)}
-            >
-                <span className="knob" aria-hidden="true" />
-            </button>
-        </div>
-    )
-}
-
-function ToolGroup({
-    title,
-    source,
-    tools,
-    disabled,
-    onToggle,
-    onToggleGroup,
-}: {
-    title: string
-    source: ToolSource
-    tools: ToolInfo[]
-    disabled: boolean
-    onToggle: ToggleHandler
-    onToggleGroup: GroupToggleHandler
-}) {
-    if (tools.length === 0) return null
-
-    const enabledCount = tools.filter((tool) => tool.enabled).length
-    const allOn = enabledCount === tools.length
-    const allOff = enabledCount === 0
-    const mixed = !allOn && !allOff
-
-    return (
-        <div className="tool-group">
-            <div className="tool-group-head">
-                <span className="tool-group-title">{title}</span>
-                <span className="tool-group-count">
-                    {enabledCount}/{tools.length}
-                </span>
-                <span className="tool-group-master">
-                    <span className="tool-group-master-label">总开关</span>
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={allOn ? 'true' : mixed ? 'mixed' : 'false'}
-                        aria-label={`${allOn ? '全部停用' : '全部启用'}${title}`}
-                        title={`${title}总开关：当前启用 ${enabledCount}/${tools.length}`}
-                        className={`switch small ${allOn ? 'on' : ''} ${mixed ? 'mixed' : ''}`}
-                        disabled={disabled}
-                        onClick={() => onToggleGroup(source, !allOn)}
-                    >
-                        <span className="knob" aria-hidden="true" />
-                    </button>
-                </span>
-            </div>
-            {tools.map((tool) => (
-                <ToolRow key={tool.name} tool={tool} disabled={disabled} onToggle={onToggle} />
-            ))}
-        </div>
-    )
-}
-
-/** 顶部「工具」按钮 + 浮层：展示全部可用工具，并用开关控制是否发给模型 */
 export default function ToolPanel({ busy }: { busy: boolean }) {
     const [open, setOpen] = useState(false)
     const [tools, setTools] = useState<ToolInfo[]>([])
     const [loading, setLoading] = useState(true)
-    const [pending, setPending] = useState<string | null>(null)
+    const [pending, setPending] = useState<{ key: string; enabled: boolean } | null>(null)
     const [error, setError] = useState('')
-    const boxRef = useRef<HTMLDivElement>(null)
+    const updating = useRef(false)
 
     const load = useCallback(async () => {
         setLoading(true)
@@ -123,134 +34,95 @@ export default function ToolPanel({ busy }: { busy: boolean }) {
         }
     }, [])
 
-    useEffect(() => {
-        void load()
-    }, [load])
+    useEffect(() => { void load() }, [load])
 
-    // 面板打开时：点外部 / 按 Esc 关闭
-    useEffect(() => {
-        if (!open) return
-
-        const onPointerDown = (event: MouseEvent) => {
-            if (!boxRef.current?.contains(event.target as Node)) setOpen(false)
-        }
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(false)
-        }
-
-        document.addEventListener('mousedown', onPointerDown)
-        document.addEventListener('keydown', onKeyDown)
-        return () => {
-            document.removeEventListener('mousedown', onPointerDown)
-            document.removeEventListener('keydown', onKeyDown)
-        }
-    }, [open])
-
-    const update = async (target: ToolToggleTarget, enabled: boolean) => {
-        if (busy || pending) return
-        setPending(targetKey(target))
+    async function update(target: ToolToggleTarget, enabled: boolean) {
+        if (busy || updating.current || loading) return
+        updating.current = true
+        setPending({ key: targetKey(target), enabled })
         setError('')
         try {
             setTools(await toggleTools(target, enabled))
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
         } finally {
+            updating.current = false
             setPending(null)
         }
     }
 
-    const toggleGroup = (source: ToolSource, enabled: boolean) => {
-        void update({ source }, enabled)
-    }
-
     const enabledCount = tools.filter((tool) => tool.enabled).length
-    const allEnabled = tools.length > 0 && enabledCount === tools.length
-    const allDisabled = tools.length > 0 && enabledCount === 0
     const locked = busy || pending !== null || loading
-    const countLabel = loading ? '…' : tools.length === 0 ? '–' : `${enabledCount}/${tools.length}`
 
     return (
-        <div className="tool-panel" ref={boxRef}>
-            <button
-                type="button"
-                className={`tool-trigger ${open ? 'active' : ''}`}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                onClick={() => setOpen((value) => !value)}
-            >
-                <span className="tool-trigger-icon" aria-hidden="true">
-                    ⚙
-                </span>
-                <span>工具</span>
-                <span className="tool-count">{countLabel}</span>
-                <span className={`chevron ${open ? 'down' : 'right'}`} aria-hidden="true" />
-            </button>
+        <>
+            <Button className="tools-trigger" icon={<SettingOutlined aria-hidden="true" />} onClick={() => setOpen(true)}
+                aria-haspopup="dialog" aria-expanded={open}
+                aria-label={tools.length ? `工具，已启用 ${enabledCount} / ${tools.length}` : '工具'}>
+                <span className="tools-label">工具</span> {tools.length > 0 && <span className="tool-count">{enabledCount}/{tools.length}</span>}
+            </Button>
 
-            {open && (
-                <div className="tool-popover" role="dialog" aria-label="可用工具">
-                    <div className="tool-popover-head">
-                        <div>
-                            <div className="tool-popover-title">可用工具</div>
-                            <div className="tool-popover-sub">
-                                已启用 {enabledCount} / {tools.length}
-                            </div>
-                        </div>
-                        <div className="tool-bulk">
-                            <button
-                                type="button"
-                                className="link-btn"
-                                disabled={locked || allEnabled}
-                                onClick={() => void update({ name: '*' }, true)}
-                            >
-                                全部开启
-                            </button>
-                            <button
-                                type="button"
-                                className="link-btn"
-                                disabled={locked || allDisabled}
-                                onClick={() => void update({ name: '*' }, false)}
-                            >
-                                全部关闭
-                            </button>
-                        </div>
-                    </div>
-
-                    {error && (
-                        <div className="tool-error" role="alert">
-                            <span>{error}</span>
-                            <button type="button" className="link-btn" onClick={() => void load()}>
-                                重试
-                            </button>
-                        </div>
-                    )}
-
-                    {loading ? (
-                        <div className="tool-empty">加载中…</div>
-                    ) : tools.length === 0 ? (
-                        !error && <div className="tool-empty">暂无可用工具</div>
-                    ) : (
-                        <div className="tool-list">
-                            {(Object.keys(SOURCE_LABEL) as ToolSource[]).map((source) => (
-                                <ToolGroup
-                                    key={source}
-                                    title={`${SOURCE_LABEL[source]}工具`}
-                                    source={source}
-                                    tools={tools.filter((tool) => tool.source === source)}
-                                    disabled={locked}
-                                    onToggle={update}
-                                    onToggleGroup={toggleGroup}
-                                />
-                            ))}
-                        </div>
-                    )}
-
-                    <div className="tool-note">
-                        {busy
-                            ? 'Agent 正在运行，结束后可调整工具'
-                            : '关闭的工具不会发给模型，也不会被执行'}
-                    </div>
+            <Drawer open={open} onClose={() => setOpen(false)} title="可用工具"
+                size="min(440px, 100vw)"
+                footer={busy ? '当前操作完成后即可调整工具。' : undefined}>
+                <div className="tool-drawer-toolbar">
+                    <span>已启用 {enabledCount} / {tools.length}</span>
+                    <Space size={6} wrap>
+                        <Button size="small" loading={pending?.key === 'name:*' && pending.enabled}
+                            disabled={locked || enabledCount === tools.length}
+                            onClick={() => void update({ name: '*' }, true)}>全部开启</Button>
+                        <Button size="small" loading={pending?.key === 'name:*' && !pending.enabled}
+                            disabled={locked || enabledCount === 0}
+                            onClick={() => void update({ name: '*' }, false)}>全部关闭</Button>
+                    </Space>
                 </div>
-            )}
-        </div>
+
+                {error && (
+                    <Alert showIcon type="error" title={error}
+                        action={<Button type="link" size="small" disabled={loading} onClick={() => void load()}>重试</Button>} />
+                )}
+
+                {loading ? (
+                    <div className="panel-loading" role="status"><Spin /> <span>正在加载工具…</span></div>
+                ) : tools.length === 0 ? (
+                    !error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可用工具" />
+                ) : (
+                    <div className="tool-groups">
+                        {(Object.keys(sourceLabels) as ToolSource[]).map((source) => {
+                            const group = tools.filter((tool) => tool.source === source)
+                            if (!group.length) return null
+                            const count = group.filter((tool) => tool.enabled).length
+                            const allEnabled = count === group.length
+
+                            return (
+                                <section className="tool-group" key={source}>
+                                    <div className="tool-group-header">
+                                        <h3>{sourceLabels[source]}</h3>
+                                        <Tag>{count}/{group.length}</Tag>
+                                        <Checkbox checked={allEnabled} indeterminate={count > 0 && !allEnabled}
+                                            disabled={locked} aria-label={`启用全部${sourceLabels[source]}`}
+                                            onChange={(event) => void update({ source }, event.target.checked)}>
+                                            全选
+                                        </Checkbox>
+                                    </div>
+                                    {group.map((tool) => (
+                                        <div className="tool-item" key={tool.name}>
+                                            <div>
+                                                <strong>{tool.name}</strong>
+                                                {tool.description && <p>{tool.description}</p>}
+                                            </div>
+                                            <Switch checked={tool.enabled} disabled={locked}
+                                                loading={pending?.key === targetKey({ name: tool.name })}
+                                                aria-label={`启用 ${tool.name}`}
+                                                onChange={(enabled) => void update({ name: tool.name }, enabled)} />
+                                        </div>
+                                    ))}
+                                </section>
+                            )
+                        })}
+                    </div>
+                )}
+            </Drawer>
+        </>
     )
 }

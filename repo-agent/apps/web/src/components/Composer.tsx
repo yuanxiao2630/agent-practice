@@ -1,101 +1,104 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
+import { ArrowUpOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
+import { Button, Input, Select, Switch, type GetRef } from 'antd'
+import type { ChatModelId, ChatModelInfo } from '@repo-agent/shared'
+
+const modelProvider: Record<ChatModelId, string> = {
+    deepseek: 'DeepSeek',
+    openai: 'OpenAI',
+    configured: '自定义',
+}
 
 export default function Composer({
-    busy,
-    cancelling,
-    switching,
-    showWorkspaceHint,
-    onPickWorkspace,
-    onSend,
-    onCancel,
+    value, onChange, inputRef, busy, cancelling, locked, models, modelId, onRetryModels, onModelChange,
+    streamOutput, onToggleStreamOutput, onSend, onCancel,
 }: {
+    value: string
+    onChange: (value: string) => void
+    inputRef: RefObject<GetRef<typeof Input.TextArea> | null>
     busy: boolean
     cancelling: boolean
-    switching: boolean
-    showWorkspaceHint: boolean
-    onPickWorkspace: () => void
+    locked: boolean
+    models?: ChatModelInfo[]
+    modelId?: ChatModelId
+    onRetryModels?: () => void
+    onModelChange: (id: string) => void
+    streamOutput: boolean
+    onToggleStreamOutput: (next: boolean) => void
     onSend: (text: string) => void
     onCancel: () => void
 }) {
-    const [value, setValue] = useState('')
-    const ref = useRef<HTMLTextAreaElement>(null)
     const wasBusy = useRef(false)
+    const canSend = !locked && Boolean(modelId && value.trim())
 
-    useLayoutEffect(() => {
-        const el = ref.current
-        if (!el) return
-        el.style.height = 'auto'
-        el.style.height = Math.min(el.scrollHeight, 160) + 'px'
-    }, [value])
-
-    // 生成/中断结束后把焦点还给输入框，方便立刻改问法
-    useEffect(() => {
-        if (wasBusy.current && !busy) ref.current?.focus()
-        wasBusy.current = busy
-    }, [busy])
-
-    const submit = () => {
-        const text = value.trim()
-        if (!text || busy || switching) return
-        setValue('')
-        onSend(text)
-        ref.current?.focus()
+    function submit() {
+        if (!canSend) return
+        onSend(value.trim())
+        inputRef.current?.focus()
     }
 
-    return (
-        <form
-            className="composer"
-            onSubmit={(e) => {
-                e.preventDefault()
-                submit()
-            }}
-        >
-            {showWorkspaceHint && (
-                <div className="composer-note">
-                    <span>未选择工作区：仅支持普通对话，Agent 不会读取本地文件。</span>
-                    <button type="button" className="link-btn" onClick={onPickWorkspace}>
-                        ＋ 选择工作区
-                    </button>
-                </div>
-            )}
+    useEffect(() => {
+        const active = document.activeElement
+        if (wasBusy.current && !busy && (active?.closest('.composer') || active === document.body)) {
+            inputRef.current?.focus()
+        }
+        wasBusy.current = busy
+    }, [busy, inputRef])
 
-            <div className="inner">
-                <textarea
-                    ref={ref}
-                    rows={1}
-                    value={value}
-                    // 运行中也允许继续打字，只是发不出去；禁用输入框会让人以为页面卡死
-                    placeholder={
-                        busy
-                            ? '正在生成…'
-                            : showWorkspaceHint
-                                ? '输入问题（未选择工作区，不会读取本地文件）'
-                                : '输入问题，Enter 发送，Shift + Enter 换行'
-                    }
-                    onChange={(e) => setValue(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                            e.preventDefault()
+    return (
+        <div className="composer-dock">
+            <form className="composer" onSubmit={(event) => { event.preventDefault(); submit() }}>
+                <Input.TextArea ref={inputRef} value={value} variant="borderless"
+                    autoSize={{ minRows: 2, maxRows: 7 }}
+                    aria-label="输入问题"
+                    placeholder="输入你的问题…"
+                    onChange={(event) => onChange(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.shiftKey
+                            && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                            event.preventDefault()
                             submit()
                         }
-                    }}
-                />
-                {busy ? (
-                    <button
-                        type="button"
-                        className="danger"
-                        onClick={onCancel}
-                        disabled={cancelling}
-                        title="中断本轮（Esc）"
-                    >
-                        {cancelling ? '停止中…' : '停止'}
-                    </button>
-                ) : (
-                    <button type="submit" className="primary" disabled={switching || !value.trim()}>
-                        发送
-                    </button>
-                )}
-            </div>
-        </form>
+                    }} />
+                <div className="composer-toolbar">
+                    <div className="composer-settings">
+                        {onRetryModels ? (
+                            <Button size="small" type="text" icon={<ReloadOutlined aria-hidden="true" />} onClick={onRetryModels}
+                                disabled={locked}>重试加载模型</Button>
+                        ) : (
+                            <Select virtual={false} size="small" variant="borderless" className="model-select"
+                                aria-label="模型" value={modelId} loading={!models}
+                                placeholder={models ? '未配置 API 密钥' : '加载模型…'}
+                                title={models && !modelId ? '在 .env 中配置 API 密钥，然后重启服务' : undefined}
+                                popupMatchSelectWidth={false} disabled={locked || !modelId}
+                                onChange={onModelChange}
+                                options={models?.map(({ id, name, available }) => ({
+                                    value: id,
+                                    label: `${modelProvider[id]} · ${name}${available ? '' : '（未配置密钥）'}`,
+                                    disabled: !available,
+                                }))} />
+                        )}
+                        <label className="stream-setting">
+                            <Switch size="small" checked={streamOutput} disabled={locked}
+                                aria-label="流式输出" onChange={onToggleStreamOutput} />
+                            <span>流式输出</span>
+                        </label>
+                    </div>
+                    {busy ? (
+                        <Button danger icon={<StopOutlined aria-hidden="true" />} onClick={onCancel} loading={cancelling}
+                            title="停止生成（Esc）">
+                            停止
+                        </Button>
+                    ) : (
+                        <Button type="primary" htmlType="submit" icon={<ArrowUpOutlined aria-hidden="true" />} disabled={!canSend}>
+                            发送
+                        </Button>
+                    )}
+                </div>
+            </form>
+            <p className="composer-keyboard">
+                {busy ? 'Esc 停止生成' : 'Enter 发送 · Shift + Enter 换行'}
+            </p>
+        </div>
     )
 }

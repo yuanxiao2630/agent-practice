@@ -1,23 +1,28 @@
+import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, MinusCircleOutlined } from '@ant-design/icons'
+import { Tag } from 'antd'
 import type { Step } from '../types.ts'
 
-// 中断和失败要区分开：一个是「用户不跑了」，一个是「跑错了」
-const ICON: Record<Step['status'], string> = {
-    pending: '⋯',
-    done: '✓',
-    failed: '✗',
-    cancelled: '⊘',
+const stepStates = {
+    pending: { icon: LoadingOutlined, label: '执行中', color: 'processing' },
+    done: { icon: CheckCircleOutlined, label: '已完成', color: 'success' },
+    failed: { icon: CloseCircleOutlined, label: '失败', color: 'error' },
+    cancelled: { icon: MinusCircleOutlined, label: '已停止', color: 'default' },
 }
 
 export default function StepList({ steps }: { steps: Step[] }) {
     return (
-        <div className="steps">
-            {steps.map((step) => (
-                <div key={step.id} className={`step ${step.status}`}>
-                    <span className="icon">{ICON[step.status]}</span>
-                    <span className="name">{step.name}</span>
-                    <span className="args">{step.status === 'pending' ? step.argsText : step.note}</span>
-                </div>
-            ))}
-        </div>
+        <ul className="steps" aria-label="工具执行步骤">
+            {steps.map((step) => {
+                const { icon: Icon, label, color } = stepStates[step.status]
+                const detail = step.status === 'pending' ? step.argsText : step.note
+                return (
+                    <li key={step.id}>
+                        <Tag color={color} icon={<Icon aria-hidden="true" />}>{label}</Tag>
+                        <code>{step.name}</code>
+                        {detail && <span className="truncate" title={detail}>{detail}</span>}
+                    </li>
+                )
+            })}
+        </ul>
     )
 }

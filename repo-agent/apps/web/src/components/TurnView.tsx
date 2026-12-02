@@ -1,45 +1,32 @@
+import { Suspense, lazy, memo } from 'react'
+import { Alert } from 'antd'
 import type { Turn } from '../types.ts'
 import AssistantBubble from './AssistantBubble.tsx'
-import MessageInspector from './MessageInspector.tsx'
 import StepList from './StepList.tsx'
 
-export default function TurnView({ turn }: { turn: Turn }) {
+const MessageInspector = lazy(() => import('./MessageInspector.tsx'))
+
+export default memo(function TurnView({ turn, onInspect }: { turn: Turn; onInspect: () => void }) {
     return (
-        <div className="turn">
+        <article className="turn">
             {turn.user && (
-                <div className="msg user">
-                    <div className="label">你</div>
-                    <div className="bubble user">{turn.user}</div>
+                <div className="user-message">
+                    <div className="message-label">你</div>
+                    <div className="user-bubble">{turn.user}</div>
                 </div>
             )}
-
             {turn.steps.length > 0 && <StepList steps={turn.steps} />}
-
-            {turn.assistant && (
-                <AssistantBubble text={turn.assistant} streaming={turn.streaming} />
-            )}
-
+            {turn.assistant && <AssistantBubble text={turn.assistant} streaming={turn.streaming} />}
             {turn.cancelled && (
-                <div className="msg">
-                    <div className="label">已中断</div>
-                    <div className="bubble hint">
-                        <span>
-                            本轮已停止，已经产生的消息和工具结果都保留在上下文里。
-                            直接输入下一个问题即可接着聊。
-                            {turn.cancelReason === '客户端断开' ? '（连接已断开）' : ''}
-                        </span>
-                    </div>
-                </div>
+                <Alert type="warning" showIcon title={turn.cancelReason === '客户端断开' ? '连接已断开' : '已停止生成'}
+                    description="已生成的消息和工具结果保留在上下文里，可以继续提问。" />
             )}
-
-            {turn.error && (
-                <div className="msg error">
-                    <div className="label">错误</div>
-                    <div className="bubble error">{turn.error}</div>
-                </div>
+            {turn.error && <Alert type="error" showIcon title="生成失败" description={turn.error} />}
+            {(turn.snapshots.length > 0 || turn.finalMessages) && (
+                <Suspense fallback={null}>
+                    <MessageInspector snapshots={turn.snapshots} finalMessages={turn.finalMessages} onInspect={onInspect} />
+                </Suspense>
             )}
-
-            <MessageInspector snapshots={turn.snapshots} finalMessages={turn.finalMessages} />
-        </div>
+        </article>
     )
-}
+})

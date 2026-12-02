@@ -1,3 +1,5 @@
+import { ArrowUpOutlined, FolderOpenOutlined, RightOutlined } from '@ant-design/icons'
+import { Alert, Breadcrumb, Button, Empty, Input, Modal, Space, Spin, Switch, Tag } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { browseWorkspace } from '../api/workspace.ts'
 import type { BrowseResult, WorkspaceInfo } from '../types.ts'
@@ -53,12 +55,11 @@ export default function WorkspaceDialog({
     const [data, setData] = useState<BrowseResult | null>(null)
     const [pathInput, setPathInput] = useState('')
     const [loading, setLoading] = useState(false)
-    const [pending, setPending] = useState(false)
+    const [pending, setPending] = useState<'choose' | 'clear' | null>(null)
     const [error, setError] = useState('')
     const [showHidden, setShowHidden] = useState(false)
 
     const requestId = useRef(0)
-    const dialogRef = useRef<HTMLDivElement>(null)
 
     const load = useCallback(async (target?: string) => {
         const id = ++requestId.current
@@ -78,252 +79,127 @@ export default function WorkspaceDialog({
         }
     }, [])
 
-    // 每次打开都从当前仓库（或默认的桌面）重新开始
     useEffect(() => {
         if (!open) return
+        setData(null)
+        setPathInput('')
         setShowHidden(false)
-        setError('')
         void load(current?.path)
+        return () => { requestId.current++ }
     }, [open, current?.path, load])
-
-    // Esc 关闭 + 锁住背景滚动 + 把焦点放到弹窗上
-    useEffect(() => {
-        if (!open) return
-
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !pending) {
-                event.preventDefault()
-                onClose()
-            }
-        }
-        document.addEventListener('keydown', onKeyDown)
-
-        const previousOverflow = document.body.style.overflow
-        document.body.style.overflow = 'hidden'
-
-        const timer = window.setTimeout(() => dialogRef.current?.focus(), 0)
-
-        return () => {
-            document.removeEventListener('keydown', onKeyDown)
-            document.body.style.overflow = previousOverflow
-            window.clearTimeout(timer)
-        }
-    }, [open, pending, onClose])
-
-    if (!open) return null
 
     const crumbs = data ? pathCrumbs(data.path) : []
     const visible = data?.entries.filter((entry) => showHidden || !entry.hidden) ?? []
-    const parent = data?.parent ?? null
-    const changed = Boolean(data && current?.path !== data.path)
-    const note = error
-        ? error
-        : changed && hasConversation
-            ? '切换仓库会开始新对话，当前对话可从历史打开'
-            : 'Agent 只能读取所选目录内的文件'
+    const parent = data?.parent
+    const pathReady = data && pathInput.trim() === data.path
+    const disabled = loading || pending !== null
+    const canChoose = pathReady && !disabled && !busy
 
-    const choose = async () => {
-        if (!data || pending || busy) return
-
-        setPending(true)
+    async function commit(action: 'choose' | 'clear') {
+        if (action === 'choose' ? !canChoose || !data : !current || disabled || busy) return
+        setPending(action)
         setError('')
         try {
-            await onChoose(data.path)
+            if (action === 'choose' && data) await onChoose(data.path)
+            else await onClear()
             onClose()
         } catch (err) {
             setError(errorText(err))
         } finally {
-            setPending(false)
-        }
-    }
-
-    const clearCurrent = async () => {
-        if (!current || pending) return
-        setPending(true)
-        setError('')
-        try {
-            await onClear()
-            onClose()
-        } catch (err) {
-            setError(errorText(err))
-        } finally {
-            setPending(false)
+            setPending(null)
         }
     }
 
     return (
-        <div
-            className="modal-backdrop"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget && !pending) onClose()
-            }}
-        >
-            <div
-                className="workspace-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label="选择要处理的仓库目录"
-                tabIndex={-1}
-                ref={dialogRef}
-            >
-                <div className="dialog-head">
-                    <div>
-                        <div className="dialog-title">选择要处理的仓库</div>
-                        <div className="dialog-sub">只读取你选中的目录，不会扫描其它位置</div>
+        <Modal open={open} title="选择工作区" width={640} centered
+            closable={!pending} keyboard={!pending} mask={{ closable: !pending }} onCancel={onClose}
+            footer={
+                <div className="workspace-footer">
+                    {current && (
+                        <Button danger type="text" disabled={disabled || busy} loading={pending === 'clear'}
+                            onClick={() => void commit('clear')}>取消选择</Button>
+                    )}
+                    <div className="workspace-footer-actions">
+                        <Button disabled={Boolean(pending)} onClick={onClose}>取消</Button>
+                        <Button type="primary" disabled={!canChoose} loading={pending === 'choose'}
+                            onClick={() => void commit('choose')}>选择此文件夹</Button>
                     </div>
-                    <button
-                        type="button"
-                        className="dialog-close"
-                        onClick={onClose}
-                        disabled={pending}
-                        aria-label="关闭"
-                    >
-                        ×
-                    </button>
                 </div>
-
-                {data && (
-                    <div className="dialog-shortcuts">
-                        {data.shortcuts.map((item) => (
-                            <button
-                                key={`${item.label}-${item.path}`}
-                                type="button"
-                                className="shortcut"
-                                onClick={() => void load(item.path)}
-                                disabled={loading}
-                                title={item.path}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                        <label className="hidden-toggle">
-                            <input
-                                type="checkbox"
-                                checked={showHidden}
-                                onChange={(event) => setShowHidden(event.target.checked)}
-                            />
-                            显示隐藏目录
-                        </label>
-                    </div>
-                )}
-
-                <form
-                    className="path-bar"
-                    onSubmit={(event) => {
-                        event.preventDefault()
-                        void load(pathInput)
-                    }}
-                >
-                    <input
-                        value={pathInput}
-                        onChange={(event) => setPathInput(event.target.value)}
-                        spellCheck={false}
-                        aria-label="目录路径"
-                        placeholder="输入或粘贴目录的绝对路径"
-                    />
-                    <button type="submit" disabled={loading || !pathInput.trim()}>
-                        前往
-                    </button>
+            }>
+            <div className="workspace-browser">
+                <form className="path-bar" onSubmit={(event) => {
+                    event.preventDefault()
+                    if (pathInput.trim() && !disabled) void load(pathInput.trim())
+                }}>
+                    <Space.Compact block>
+                        <Input value={pathInput} onChange={(event) => setPathInput(event.target.value)}
+                            disabled={disabled} spellCheck={false} aria-label="目录路径"
+                            placeholder="输入或粘贴目录的绝对路径" />
+                        <Button htmlType="submit" loading={loading} disabled={disabled || !pathInput.trim()}>前往</Button>
+                    </Space.Compact>
                 </form>
 
                 {data && (
-                    <div className="breadcrumbs" aria-label="路径">
-                        {crumbs.map((crumb, index) => (
-                            <span className="crumb-item" key={`${crumb.path}-${index}`}>
-                                {index > 1 && <span className="crumb-sep">/</span>}
-                                <button
-                                    type="button"
-                                    className="crumb"
-                                    onClick={() => void load(crumb.path)}
-                                    disabled={loading}
-                                    title={crumb.path}
-                                >
-                                    {crumb.label}
-                                </button>
-                            </span>
-                        ))}
-                    </div>
+                    <>
+                        <div className="workspace-shortcuts">
+                            <Space size={6} wrap>
+                                {data.shortcuts.map((item) => (
+                                    <Button size="small" key={`${item.label}-${item.path}`} disabled={disabled}
+                                        title={item.path} onClick={() => void load(item.path)}>
+                                        {item.label}
+                                    </Button>
+                                ))}
+                            </Space>
+                            <label className="stream-setting">
+                                <Switch size="small" checked={showHidden} onChange={setShowHidden}
+                                    disabled={Boolean(pending)} aria-label="显示隐藏目录" />
+                                <span>显示隐藏目录</span>
+                            </label>
+                        </div>
+                        <Breadcrumb className="workspace-crumbs" items={crumbs.map((crumb, index) => ({
+                            key: crumb.path,
+                            title: index === crumbs.length - 1 ? <span title={crumb.path}>{crumb.label}</span> : (
+                                <Button type="link" size="small" disabled={disabled} title={crumb.path}
+                                    onClick={() => void load(crumb.path)}>{crumb.label}</Button>
+                            ),
+                        }))} />
+                    </>
                 )}
 
-                <div className={`dir-list ${loading ? 'loading' : ''}`} aria-busy={loading}>
-                    {parent && (
-                        <button
-                            type="button"
-                            className="dir-row up"
-                            onClick={() => void load(parent)}
-                            disabled={loading}
-                        >
-                            <span className="dir-icon" aria-hidden="true">
-                                ↰
-                            </span>
-                            <span className="dir-name">上一级</span>
-                        </button>
-                    )}
-
-                    {!data && loading ? (
-                        <div className="dir-empty">加载中…</div>
-                    ) : !data ? (
-                        <div className="dir-empty">
-                            目录读取失败，可以关闭后重新打开，或直接粘贴路径再试。
-                        </div>
-                    ) : visible.length === 0 ? (
-                        !loading && (
-                            <div className="dir-empty">
-                                这个目录下没有子文件夹，可以直接选它。
-                            </div>
-                        )
-                    ) : (
-                        visible.map((entry) => (
-                            <button
-                                key={entry.path}
-                                type="button"
-                                className="dir-row"
-                                onClick={() => void load(entry.path)}
-                                disabled={loading}
-                                title={entry.path}
-                            >
-                                <span className="dir-icon" aria-hidden="true">
-                                    {entry.isGitRepo ? '📦' : '📁'}
+                <Spin spinning={loading}>
+                    <div className="dir-list" aria-label="子目录" aria-busy={loading}>
+                        {parent && (
+                            <Button type="text" block className="dir-row" icon={<ArrowUpOutlined aria-hidden="true" />}
+                                disabled={disabled} onClick={() => void load(parent)}>上一级</Button>
+                        )}
+                        {visible.map((entry) => (
+                            <Button key={entry.path} type="text" block className="dir-row"
+                                icon={<FolderOpenOutlined aria-hidden="true" />} disabled={disabled} title={entry.path}
+                                onClick={() => void load(entry.path)}>
+                                <span className="dir-entry">
+                                    <span className="truncate">{entry.name}</span>
+                                    {entry.isGitRepo && <Tag color="green">Git</Tag>}
+                                    {entry.hidden && <Tag>隐藏</Tag>}
+                                    <RightOutlined className="dir-arrow" aria-hidden="true" />
                                 </span>
-                                <span className="dir-name">{entry.name}</span>
-                                {entry.isGitRepo && <span className="git-badge">git</span>}
-                                {entry.hidden && <span className="hidden-badge">隐藏</span>}
-                                <span className="dir-enter" aria-hidden="true">
-                                    ›
-                                </span>
-                            </button>
-                        ))
-                    )}
-                </div>
-
-                <div className="dialog-foot">
-                    <div className="dialog-note" role={error ? 'alert' : undefined}>
-                        <span className={error ? 'err' : ''}>{note}</span>
-                        {data?.isGitRepo && !error && <span className="git-badge">Git 仓库</span>}
+                            </Button>
+                        ))}
+                        {data && !visible.length && (
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此目录没有可见的子文件夹" />
+                        )}
                     </div>
-                    {current && (
-                        <button
-                            type="button"
-                            className="link-btn danger-text"
-                            onClick={() => void clearCurrent()}
-                            disabled={pending || loading}
-                        >
-                            取消选择
-                        </button>
-                    )}
-                    <button type="button" onClick={onClose} disabled={pending}>
-                        取消
-                    </button>
-                    <button
-                        type="button"
-                        className="primary"
-                        onClick={() => void choose()}
-                        disabled={!data || pending || loading || busy}
-                    >
-                        {pending ? '选择中…' : '选择此文件夹'}
-                    </button>
-                </div>
+                </Spin>
+                {error ? (
+                    <Alert type="error" title={error} showIcon />
+                ) : (
+                    <div className="workspace-note">
+                        <span>{data && current?.path !== data.path && hasConversation
+                            ? '切换工作区会开始新对话，当前对话可从历史打开。'
+                            : 'Agent 的文件工具会在所选目录中工作。'}</span>
+                        {data?.isGitRepo && <Tag color="green">Git 仓库</Tag>}
+                    </div>
+                )}
             </div>
-        </div>
+        </Modal>
     )
 }
