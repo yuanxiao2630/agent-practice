@@ -6,7 +6,7 @@
 
 首次启动会创建 `.data/config.json`。可参照根目录的 `.data/config.example.json` 填写 `model`、`mcp`、`plugins` 和 `enableGitCommands`。服务端也读取项目根目录的 `.env`。其中 `MODEL`、`DEEPSEEK_BASE_URL` 和 `MAX_ROUNDS` 可以覆盖 JSON 中相应的模型配置，密钥由 `model.apiKeyEnv` 指定的环境变量提供，默认是 `DEEPSEEK_API_KEY`。监听地址默认是 `127.0.0.1:3000`，用 `HOST` 和 `PORT` 修改。开发时可在根目录的 `.env` 设置 `PORT=3001`，Vite 和 Express 会读取同一个端口。终端设置的 `PORT` 优先。
 
-网页顶部的「模型」下拉菜单会根据 `.env` 中的密钥启用 DeepSeek（`DEEPSEEK_API_KEY`）和 OpenAI（`OPENAI_API_KEY`）。`GET /api/models` 返回模型 ID、名称和可用状态。`POST /api/chat` 可用 `modelId` 选择本轮模型，省略时使用服务端配置的默认模型。
+网页的「模型」下拉菜单会根据 `.env` 中的密钥启用 DeepSeek（`DEEPSEEK_API_KEY`）以及 GPT‑5.4 Mini 和 GPT‑6.2 Sol（`OPENAI_API_KEY`）。`GET /api/models` 返回模型 ID、名称和可用状态。`POST /api/chat` 可用 `modelId` 选择本轮模型，省略时使用服务端配置的默认模型。GPT‑6.2 Sol 的内置选项 ID 是 `openai-sol`，调用 OpenAI Responses API，支持流式回答和现有工具。
 
 `mcp` 以服务器名称为键。也可使用 `.data/mcp.json` 的 `mcpServers` 字段，同名服务器以 `config.json` 为准。
 

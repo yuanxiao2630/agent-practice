@@ -1,9 +1,9 @@
 import {
-    abortCauseOf, abortError, createOpenAIModel, isAbortError, runAgentLoop, sealToolCalls, toolDefinitions,
+    abortCauseOf, abortError, createOpenAIModel, createOpenAIResponsesModel, isAbortError,
+    runAgentLoop, sealToolCalls, toolDefinitions,
 } from '@repo-agent/agent-core'
-import type { ModelAdapter } from '@repo-agent/agent-core'
 import type { AgentEvent, AgentEventBody, ChatModelList } from '@repo-agent/shared'
-import { CHAT_MODELS, DEFAULT_MODEL_ID, MAX_ROUNDS } from '../config/index.ts'
+import { CHAT_MODELS, DEFAULT_MODEL_ID, MAX_ROUNDS, type ChatModelConfig } from '../config/index.ts'
 import { appLog } from '../storage/app-log.ts'
 import { appendEvent, flushEventLog } from '../storage/event-log.ts'
 import { TaskStatus } from '../types/task-state.ts'
@@ -15,8 +15,6 @@ import {
 import { plugins, toolsFor } from './tools.service.ts'
 import { getWorkspace } from './workspace.service.ts'
 
-const models = CHAT_MODELS.map((config) => ({ config, adapter: createOpenAIModel(config) }))
-
 export function chatModelList(): ChatModelList {
     return {
         defaultModelId: DEFAULT_MODEL_ID,
@@ -25,7 +23,7 @@ export function chatModelList(): ChatModelList {
 }
 
 export function findChatModel(id: unknown = DEFAULT_MODEL_ID) {
-    return models.find(({ config }) => config.id === id)
+    return CHAT_MODELS.find((config) => config.id === id)
 }
 
 export function cancelChat() {
@@ -35,7 +33,7 @@ export function cancelChat() {
     return { ok: true, cancelled: true, runId: run.id }
 }
 
-export async function executeChat(run: ActiveRun, model: ModelAdapter, stream: boolean, publish: (event: AgentEvent) => void) {
+export async function executeChat(run: ActiveRun, config: ChatModelConfig, stream: boolean, publish: (event: AgentEvent) => void) {
     const text = run.task.goal
     const signal = run.controller.signal
     const messages = getMessages()
@@ -85,6 +83,7 @@ export async function executeChat(run: ActiveRun, model: ModelAdapter, stream: b
         const context = await buildPrompt({ profileId, workspace, workspaceId, history: messages, skills, signal })
         replaceMessages(context)
         await plugins.beforeRun(pluginRun)
+        const model = config.api === 'responses' ? createOpenAIResponsesModel(config) : createOpenAIModel(config)
         const result = await runAgentLoop({
             messages, model, maxRounds: MAX_ROUNDS, emit, signal, tools, stream, workspaceRoot: workspace?.path,
         })

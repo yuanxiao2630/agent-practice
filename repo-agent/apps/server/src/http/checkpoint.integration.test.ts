@@ -588,6 +588,7 @@ test('chat：同一会话可切换模型，检查点记录实际使用的模型'
             { id: 'configured', name: 'mock-default', available: true },
             { id: 'deepseek', name: 'deepseek-flash', available: true },
             { id: 'openai', name: 'gpt-5.4-mini', available: true },
+            { id: 'openai-sol', name: 'gpt-6.2-sol', available: true },
         ],
     })
 
@@ -613,4 +614,61 @@ test('chat：同一会话可切换模型，检查点记录实际使用的模型'
     assert.equal(requests.at(-1).model, 'deepseek-flash')
     assert.deepEqual(requests.at(-1).thinking, { type: 'enabled' })
     assert.equal((await checkpointStore.load())?.execution.model, 'deepseek-flash')
+})
+
+test('chat：GPT-6.2 Sol 使用 Responses API，续接工具结果并支持流式和完整回答', async () => {
+    await resetMessages('daily-chat')
+    const reasoning = { type: 'reasoning', id: 'rs_time', summary: [], encrypted_content: 'encrypted-test' }
+    const call = { type: 'function_call', id: 'fc_time', call_id: 'call_time', name: 'getCurrentTime', arguments: '{}' }
+    const answer = {
+        type: 'message', role: 'assistant', id: 'msg_time', status: 'completed',
+        content: [{ type: 'output_text', text: '已查询时间', annotations: [] }],
+    }
+    let calls = 0
+    respond = (body, res) => {
+        calls++
+        const output = calls === 1 ? [reasoning, call] : [answer]
+        const response = { object: 'response', id: `resp_${calls}`, status: 'completed', output }
+        if (body.stream) {
+            const textEvents = calls === 1 ? [] : ['已查询', '时间'].map((delta) => ({
+                type: 'response.output_text.delta', delta,
+            }))
+            writeStream(res, [...textEvents, { type: 'response.completed', response }])
+        } else {
+            res.end(JSON.stringify(response))
+        }
+    }
+
+    const before = requests.length
+    const events = await chat('请查询当前时间', true, 'openai-sol')
+    assert.equal(events.at(-1)?.type, 'task.completed')
+    assert.equal(calls, 2)
+    assert.deepEqual(requestMetadata.at(-1), { path: '/v1/responses', authorization: 'Bearer test-openai-only' })
+    const [first, second] = requests.slice(before)
+    assert.equal(first.model, 'gpt-6.2-sol')
+    assert.equal(first.store, false)
+    assert.deepEqual(first.include, ['reasoning.encrypted_content'])
+    assert.equal(first.input[0].role, 'developer')
+    assert.ok(first.tools.some((tool: { type: string; name: string; strict: boolean }) =>
+        tool.type === 'function' && tool.name === 'getCurrentTime' && tool.strict === false))
+    assert.deepEqual(second.input.slice(0, first.input.length + 2), [...first.input, reasoning, call])
+    const result = events.find((event) => event.type === 'tool.end')
+    assert.equal(result?.status, 'done')
+    assert.deepEqual(second.input[first.input.length + 2], {
+        type: 'function_call_output', call_id: 'call_time', output: result?.content,
+    })
+    assert.deepEqual(events.filter((event) => event.type === 'model.delta').map((event) => event.content), ['已查询', '时间'])
+    assert.equal((await checkpointStore.load())?.execution.model, 'gpt-6.2-sol')
+
+    const followUp = await chat('再说一次', false, 'openai-sol')
+    assert.equal(followUp.at(-1)?.type, 'task.completed')
+    const completed = followUp.find((event) => event.type === 'task.completed')
+    assert.equal(completed?.content, '已查询时间')
+    assert.equal(followUp.some((event) => event.type === 'model.delta'), false)
+    const history = requests.at(-1).input
+    assert.deepEqual(history.slice(2, 4), [
+        { type: 'function_call', call_id: 'call_time', name: 'getCurrentTime', arguments: '{}' },
+        { type: 'function_call_output', call_id: 'call_time', output: result?.content },
+    ])
+    assert.deepEqual(history.at(-1), { role: 'user', content: '再说一次' })
 })

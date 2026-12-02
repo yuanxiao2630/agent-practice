@@ -23,17 +23,17 @@ export async function chatRoute({ req, res }: Ctx): Promise<void> {
     }
     const selected = findChatModel(body.modelId)
     if (!selected) throw new HttpError(400, '未知模型')
-    if (!selected.config.apiKey) {
-        throw new HttpError(503, `${selected.config.model} 尚未配置 API 密钥（${selected.config.apiKeyEnv}）`)
+    if (!selected.apiKey) {
+        throw new HttpError(503, `${selected.model} 尚未配置 API 密钥（${selected.apiKeyEnv}）`)
     }
 
-    const run = beginRun(text, sessionId, selected.config.model)
+    const run = beginRun(text, sessionId, selected.model)
     res.once('close', () => {
         if (!res.writableEnded) run.controller.abort(abortError('客户端断开', 'client_disconnect'))
     })
     const sse = startSse(res)
     try {
-        await executeChat(run, selected.adapter, stream, sse.send)
+        await executeChat(run, selected, stream, sse.send)
     } finally {
         sse.end()
     }

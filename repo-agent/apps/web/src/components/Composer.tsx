@@ -6,6 +6,7 @@ import type { ChatModelId, ChatModelInfo } from '@repo-agent/shared'
 const modelProvider: Record<ChatModelId, string> = {
     deepseek: 'DeepSeek',
     openai: 'OpenAI',
+    'openai-sol': 'OpenAI',
     configured: '自定义',
 }
 

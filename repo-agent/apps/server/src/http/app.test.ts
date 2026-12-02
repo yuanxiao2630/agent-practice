@@ -131,11 +131,12 @@ test('模型列表标明密钥缺失，聊天拒绝未知或未配置的模型',
     const { res, data } = await getJson('/api/models')
     assert.equal(res.status, 200)
     assert.equal(data.defaultModelId, 'deepseek')
-    assert.deepEqual(data.models.find((item: { id: string }) => item.id === 'openai'), {
-        id: 'openai', name: 'gpt-5.4-mini', available: false,
-    })
+    assert.deepEqual(data.models.filter((item: { id: string }) => item.id.startsWith('openai')), [
+        { id: 'openai', name: 'gpt-5.4-mini', available: false },
+        { id: 'openai-sol', name: 'gpt-6.2-sol', available: false },
+    ])
 
-    for (const [modelId, status] of [['other', 400], [null, 400], ['openai', 503]]) {
+    for (const [modelId, status] of [['other', 400], [null, 400], ['openai', 503], ['openai-sol', 503]]) {
         const res = await fetch(`${base}/api/chat`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },

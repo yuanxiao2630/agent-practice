@@ -3,6 +3,7 @@ export { abortError, abortCauseOf, isAbortError, sealToolCalls } from './runtime
 export type { AgentLoopOptions, AgentResult } from './runtime/AgentLoop.ts'
 export { buildContext } from './runtime/ContextBuilder.ts'
 export * from './runtime/ModelAdapter.ts'
+export { createOpenAIResponsesModel } from './runtime/ResponsesModelAdapter.ts'
 export { createBuiltinTools } from './tools/builtin/index.ts'
 export { ToolRegistry } from './tools/ToolRegistry.ts'
 export * from './tools/types.ts'

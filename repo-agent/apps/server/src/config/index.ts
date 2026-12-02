@@ -76,13 +76,17 @@ export const MODEL = value('MODEL') ?? config.model?.name ?? defaultModel.name
 export const MAX_ROUNDS = positiveInteger('MAX_ROUNDS', config.model?.maxRounds ?? defaultModel.maxRounds)
 export const SEARCH_API_KEY = value('DEEPSEEK_API_KEY')
 
-type ChatModelConfig = OpenAIModelOptions & { id: ChatModelId; apiKeyEnv: string }
+export type ChatModelConfig = OpenAIModelOptions & { id: ChatModelId; apiKeyEnv: string; api?: 'responses' }
 
 const baseURL = value('DEEPSEEK_BASE_URL') ?? config.model?.baseURL ?? defaultModel.baseURL
 const modelHost = new URL(baseURL).hostname
+const openAIBaseURL = 'https://api.openai.com/v1'
+const openAIKeyEnv = 'OPENAI_API_KEY'
+const openAISol = 'gpt-6.2-sol'
+const isOpenAI = modelHost === 'api.openai.com'
 export const DEFAULT_MODEL_ID: ChatModelId = modelHost === 'api.deepseek.com' ? 'deepseek'
-    : modelHost === 'api.openai.com' ? 'openai' : 'configured'
-const apiKeyEnv = config.model?.apiKeyEnv ?? (DEFAULT_MODEL_ID === 'openai' ? 'OPENAI_API_KEY' : defaultModel.apiKeyEnv)
+    : isOpenAI ? 'openai' : 'configured'
+const apiKeyEnv = config.model?.apiKeyEnv ?? (isOpenAI ? openAIKeyEnv : defaultModel.apiKeyEnv)
 
 export const CHAT_MODELS: ChatModelConfig[] = [{
     id: DEFAULT_MODEL_ID,
@@ -90,7 +94,8 @@ export const CHAT_MODELS: ChatModelConfig[] = [{
     baseURL,
     apiKeyEnv,
     apiKey: value(apiKeyEnv),
-    reasoningEffort: DEFAULT_MODEL_ID === 'openai' ? undefined
+    api: isOpenAI && MODEL === openAISol ? 'responses' : undefined,
+    reasoningEffort: isOpenAI ? undefined
         : config.model?.reasoningEffort ?? (DEFAULT_MODEL_ID === 'deepseek' ? 'high' : undefined),
 }]
 if (DEFAULT_MODEL_ID !== 'deepseek') CHAT_MODELS.push({
@@ -101,13 +106,13 @@ if (DEFAULT_MODEL_ID !== 'deepseek') CHAT_MODELS.push({
     apiKey: SEARCH_API_KEY,
     reasoningEffort: 'high',
 })
-if (DEFAULT_MODEL_ID !== 'openai') CHAT_MODELS.push({
-    id: 'openai',
-    model: 'gpt-5.4-mini',
-    baseURL: 'https://api.openai.com/v1',
-    apiKeyEnv: 'OPENAI_API_KEY',
-    apiKey: value('OPENAI_API_KEY'),
-})
+for (const [id, model] of [['openai', 'gpt-5.4-mini'], ['openai-sol', openAISol]] as const) {
+    if (id === DEFAULT_MODEL_ID || (isOpenAI && model === MODEL)) continue
+    CHAT_MODELS.push({
+        id, model, baseURL: openAIBaseURL, apiKeyEnv: openAIKeyEnv, apiKey: value(openAIKeyEnv),
+        api: model === openAISol ? 'responses' : undefined,
+    })
+}
 
 export const AMAP_WEB_KEY = value('AMAP_WEB_KEY')
 export const PLUGINS = config.plugins ?? []

@@ -1,4 +1,4 @@
-export type ChatModelId = 'deepseek' | 'openai' | 'configured'
+export type ChatModelId = 'deepseek' | 'openai' | 'openai-sol' | 'configured'
 
 export type ChatModelInfo = {
     id: ChatModelId
