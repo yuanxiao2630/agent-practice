@@ -1,9 +1,26 @@
-import { BgColorsOutlined, LoadingOutlined, MessageOutlined, PlusOutlined } from '@ant-design/icons'
+import {
+    BgColorsOutlined, CodeOutlined, CoffeeOutlined, CompassOutlined, FolderOutlined,
+    LoadingOutlined, PlusOutlined, RightOutlined,
+} from '@ant-design/icons'
 import { Alert, Button, Empty, Select, Spin } from 'antd'
-import { profileIds, type ProfileId, type SessionList } from '@repo-agent/shared'
+import { profileIds, type ProfileId, type SessionList, type SessionSummary } from '@repo-agent/shared'
 import agentIcon from '../assets/agent-icon.png'
 import { colorThemeIds, colorThemes, type ColorThemeId } from '../colorThemes.ts'
 import { profileLabels } from '../profiles.ts'
+
+const profileIcons = {
+    'repo-helper': CodeOutlined,
+    'cycling-planner': CompassOutlined,
+    'daily-chat': CoffeeOutlined,
+} satisfies Record<ProfileId, typeof CodeOutlined>
+
+const profileOptions = profileIds.map((value) => {
+    const Icon = profileIcons[value]
+    return {
+        value,
+        label: <span className="profile-option"><Icon aria-hidden="true" />{profileLabels[value]}</span>,
+    }
+})
 
 const themeOptions = colorThemeIds.map((value) => {
     const { label, colors } = colorThemes[value]
@@ -18,6 +35,30 @@ const themeOptions = colorThemeIds.map((value) => {
     }
 })
 
+type WorkspaceGroup = { workspaceId: string; sessions: SessionSummary[] }
+
+function groupHistory(sessions: SessionSummary[]) {
+    const items: (SessionSummary | WorkspaceGroup)[] = []
+    const workspaces = new Map<string, WorkspaceGroup>()
+
+    // A folder takes the position of its most recent session in the history list.
+    for (const session of sessions) {
+        if (session.workspaceId === null) {
+            items.push(session)
+            continue
+        }
+        let group = workspaces.get(session.workspaceId)
+        if (!group) {
+            group = { workspaceId: session.workspaceId, sessions: [] }
+            workspaces.set(session.workspaceId, group)
+            items.push(group)
+        }
+        group.sessions.push(session)
+    }
+
+    return items
+}
+
 export default function SessionSidebar({
     data, error, locked, loadingHistoryId, onNew, onOpen, onRetry, colorTheme, onColorThemeChange,
 }: {
@@ -31,9 +72,28 @@ export default function SessionSidebar({
     colorTheme: ColorThemeId
     onColorThemeChange: (theme: ColorThemeId) => void
 }) {
-    const workspaceNames = new Map(data?.workspaces.map(({ id, name }) => [id, name]))
+    const workspaces = new Map(data?.workspaces.map((workspace) => [workspace.id, workspace]))
     const profile = data?.profileId ?? 'repo-helper'
     const openingHistory = loadingHistoryId !== undefined
+
+    function renderSession(session: SessionSummary) {
+        const current = data?.activeSessionId === session.id
+        const loading = loadingHistoryId === session.id
+        const Icon = loading ? LoadingOutlined : profileIcons[session.profileId]
+        const role = profileLabels[session.profileId]
+
+        return (
+            <li key={session.id}>
+                <Button type="text" block className="session-button" disabled={locked}
+                    icon={<Icon aria-hidden="true" title={role} />} aria-description={role}
+                    aria-current={current ? 'true' : undefined}
+                    aria-disabled={openingHistory || undefined} aria-busy={loading || undefined}
+                    onClick={() => { if (!openingHistory) onOpen(session.id) }}>
+                    <span className="truncate" title={session.title}>{session.title}</span>
+                </Button>
+            </li>
+        )
+    }
 
     return (
         <aside className="session-sidebar" aria-label="会话导航">
@@ -48,7 +108,7 @@ export default function SessionSidebar({
                 <div className="profile-picker">
                     <span>助手角色</span>
                     <Select virtual={false} aria-label="助手角色" value={profile} disabled={locked} onChange={onNew}
-                        options={profileIds.map((id) => ({ value: id, label: profileLabels[id] }))} />
+                        options={profileOptions} />
                 </div>
             </div>
             <nav className="session-history" aria-label="历史会话">
@@ -60,23 +120,21 @@ export default function SessionSidebar({
                 {!data && !error && <div className="sidebar-loading" role="status"><Spin size="small" /> 正在读取会话…</div>}
                 {data?.sessions.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无会话" />}
                 <ul>
-                    {data?.sessions.map((session) => {
-                        const current = data.activeSessionId === session.id
-                        const loading = loadingHistoryId === session.id
-                        const Icon = loading ? LoadingOutlined : MessageOutlined
+                    {data && groupHistory(data.sessions).map((item) => {
+                        if ('id' in item) return renderSession(item)
+
+                        const workspace = workspaces.get(item.workspaceId)
+                        const name = workspace?.name ?? '工作区'
                         return (
-                            <li key={session.id}>
-                                <Button type="text" block className="session-button" disabled={locked}
-                                    icon={<Icon aria-hidden="true" />} aria-current={current ? 'true' : undefined}
-                                    aria-disabled={openingHistory || undefined} aria-busy={loading || undefined}
-                                    onClick={() => { if (!openingHistory) onOpen(session.id) }}>
-                                    <span className="session-entry">
-                                        <span className="truncate" title={session.title}>{session.title}</span>
-                                        <small className="truncate">{session.workspaceId
-                                            ? (workspaceNames.get(session.workspaceId) ?? '工作区')
-                                            : profileLabels[session.profileId]}</small>
-                                    </span>
-                                </Button>
+                            <li key={`workspace:${item.workspaceId}`}>
+                                <details className="workspace-folder" open>
+                                    <summary title={workspace?.path}>
+                                        <FolderOutlined aria-hidden="true" />
+                                        <span className="truncate">{name}</span>
+                                        <RightOutlined className="workspace-chevron" aria-hidden="true" />
+                                    </summary>
+                                    <ul className="workspace-sessions">{item.sessions.map(renderSession)}</ul>
+                                </details>
                             </li>
                         )
                     })}

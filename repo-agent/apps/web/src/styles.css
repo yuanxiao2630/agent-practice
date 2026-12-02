@@ -119,8 +119,7 @@ body {
 }
 
 .session-sidebar .session-button {
-    height: auto;
-    min-height: 54px;
+    height: 36px;
     justify-content: flex-start;
     gap: 10px;
     padding: 7px 10px;
@@ -132,9 +131,35 @@ body {
     color: var(--accent);
 }
 
-.session-button .ant-btn-icon { color: var(--accent); }
-.session-button > .session-entry { min-width: 0; line-height: 1.45; }
-.session-entry small { color: var(--muted); font-size: 11px; }
+.session-button .ant-btn-icon,
+.profile-option .anticon { color: var(--accent); }
+
+.workspace-folder > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+.workspace-folder > summary::-webkit-details-marker { display: none; }
+.workspace-folder > summary:hover { background: var(--soft); }
+.workspace-folder > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.workspace-folder > summary > .anticon { flex: none; color: var(--muted); }
+.workspace-chevron { margin-left: auto; font-size: 10px; }
+.workspace-folder[open] > summary > .workspace-chevron { transform: rotate(90deg); }
+
+.session-history .workspace-sessions {
+    margin: 2px 0 4px 16px;
+    padding-left: 7px;
+    border-left: 1px solid var(--line);
+}
+
 .theme-picker {
     display: flex;
     flex: none;
@@ -145,6 +170,7 @@ body {
     border-top: 1px solid var(--line);
 }
 
+.profile-option,
 .theme-picker-label,
 .theme-option {
     display: inline-flex;
